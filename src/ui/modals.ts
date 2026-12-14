@@ -549,3 +549,84 @@ export class ConfirmE2eeMigrationModal extends Modal {
     this.resolveOnce(false);
   }
 }
+
+export class UnlockE2eeModal extends Modal {
+  private readonly onUnlock: (passphrase: string) => Promise<void>;
+  private passphrase = "";
+  private submitting = false;
+
+  constructor(app: App, onUnlock: (passphrase: string) => Promise<void>) {
+    super(app);
+    this.onUnlock = onUnlock;
+  }
+
+  onOpen(): void {
+    const { contentEl } = this;
+    contentEl.empty();
+    this.setTitle("Unlock encrypted vault");
+
+    contentEl.createEl("p", {
+      text: "This ATProto Space is end-to-end encrypted. Enter your vault passphrase to unlock encryption and pull your notes."
+    });
+
+    let submitBtn: { setDisabled: (disabled: boolean) => void } | null = null;
+
+    const submit = async () => {
+      if (this.submitting) return;
+      if (!this.passphrase) {
+        new Notice("Enter your vault encryption passphrase first.");
+        return;
+      }
+      this.submitting = true;
+      submitBtn?.setDisabled(true);
+      try {
+        await this.onUnlock(this.passphrase);
+        this.passphrase = "";
+        this.close();
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        new Notice(`E2EE unlock failed: ${msg}`);
+      } finally {
+        this.submitting = false;
+        submitBtn?.setDisabled(false);
+      }
+    };
+
+    new Setting(contentEl).setName("Encryption passphrase").addText((text) => {
+      text.inputEl.type = "password";
+      text
+        .setPlaceholder("Enter vault encryption passphrase")
+        .setValue(this.passphrase)
+        .onChange((val) => {
+          this.passphrase = val;
+        });
+      text.inputEl.addEventListener("keydown", (evt) => {
+        if (evt.key === "Enter") {
+          evt.preventDefault();
+          void submit();
+        }
+      });
+    });
+
+    new Setting(contentEl)
+      .addButton((btn) =>
+        btn.setButtonText("Later").onClick(() => {
+          this.close();
+        })
+      )
+      .addButton((btn) => {
+        submitBtn = btn;
+        btn
+          .setButtonText("Unlock & pull")
+          .setCta()
+          .onClick(() => {
+            void submit();
+          });
+      });
+  }
+
+  onClose(): void {
+    this.passphrase = "";
+    this.contentEl.empty();
+  }
+}

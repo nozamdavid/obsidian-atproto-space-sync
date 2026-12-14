@@ -35,6 +35,7 @@ export interface SyncPluginWithCommands extends SyncPluginContext {
     onSignedIn?: () => void
   ): Promise<{ authorizeUrl: string; redirectUri: string }>;
   enableOrUnlockE2ee(passphrase: string): Promise<"initialized" | "unlocked">;
+  onSignedIn(): Promise<void>;
   lockE2ee(clearRememberedKey?: boolean): Promise<void>;
   disableE2ee(): Promise<void>;
 }
@@ -222,6 +223,7 @@ export class AtprotoSpaceSyncSettingTab extends PluginSettingTab {
                     new OAuthCallbackModal(this.app, this.plugin, () => {
                       this.lastAuthorizeUrl = "";
                       this.update();
+                      void this.plugin.onSignedIn();
                     }).open();
                   })
                 );
@@ -286,6 +288,7 @@ export class AtprotoSpaceSyncSettingTab extends PluginSettingTab {
                         this.plugin.updateStatusBar();
                         new Notice(`Signed in as @${res.handle}.`);
                         this.update();
+                        await this.plugin.onSignedIn();
                       } catch (err) {
                         const msg = err instanceof Error ? err.message : String(err);
                         new Notice(`Sign-in failed: ${msg}`);
@@ -505,7 +508,7 @@ export class AtprotoSpaceSyncSettingTab extends PluginSettingTab {
                         new Notice(
                           mode === "initialized"
                             ? "E2EE initialized for this ATProto Space."
-                            : "E2EE unlocked successfully."
+                            : "E2EE unlocked and vault synced."
                         );
                         this.update();
                       } catch (err) {
@@ -635,7 +638,7 @@ export class AtprotoSpaceSyncSettingTab extends PluginSettingTab {
             render: (setting) => {
               setting.addText((text) =>
                 text
-                  .setPlaceholder("60")
+                  .setPlaceholder("10")
                   .setValue(String(settings.autoPushDelaySeconds))
                   .onChange(async (val) => {
                     const parsed = Number.parseInt(val, 10);

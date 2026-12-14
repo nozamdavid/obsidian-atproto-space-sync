@@ -1,11 +1,15 @@
 import { TFile, TFolder, normalizePath } from "obsidian";
 import { importCachedVaultKeys, type VaultCryptoKeys } from "../atproto/e2ee";
-import { sanitizeSpaceKey } from "../atproto/recordCodec";
+import { buildSpaceUri, sanitizeSpaceKey } from "../atproto/recordCodec";
 import {
+  E2EE_META_RKEY,
   FILE_COLLECTION_NSID,
   FOLDER_COLLECTION_NSID,
+  META_COLLECTION_NSID,
+  SPACE_TYPE_NSID,
   SpaceCommit,
   SyncedItemMeta,
+  VaultE2eeMetaRecord,
   VaultFileRecord,
   VaultFolderRecord
 } from "../types";
@@ -27,6 +31,96 @@ export async function ensureResolvedSpace(ctx: SyncPluginContext): Promise<strin
     ctx.settings.spaceUri = spaceUri;
   }
   return spaceUri;
+}
+
+export type PostSignInResult =
+  | { status: "no-space" }
+  | { status: "needs-unlock"; spaceUri: string }
+  | { status: "pulled"; spaceUri: string };
+
+/**
+ * Runs immediately after signing in on any auth path:
+ * - Checks whether the vault's remote ATProto Space already exists.
+ * - If it has an E2EE metadata header, enables E2EE locally and prompts to unlock
+ *   (unless keys for this exact Space are already unlocked).
+ * - If it exists and is not encrypted (or is already unlocked), triggers an initial pull.
+ */
+export async function handlePostSignIn(
+  ctx: SyncPluginContext,
+  options: {
+    pullRemote: () => Promise<void>;
+    onNeedsUnlock?: (spaceUri: string) => void;
+  }
+): Promise<PostSignInResult> {
+  if (!ctx.auth.isAuthenticated() || !ctx.settings.did) {
+    return { status: "no-space" };
+  }
+
+  const spaceType = ctx.settings.spaceType.trim() || SPACE_TYPE_NSID;
+  const spaceKey =
+    ctx.settings.spaceKey.trim() || sanitizeSpaceKey(ctx.app.vault.getName());
+  const spaceUri =
+    ctx.settings.spaceUri.trim() ||
+    buildSpaceUri(ctx.settings.did, spaceType, spaceKey);
+
+  const existingSpace = await ctx.space.getSpace(spaceUri);
+  if (!existingSpace) {
+    return { status: "no-space" };
+  }
+
+  ctx.settings.spaceType = spaceType;
+  ctx.settings.spaceKey = spaceKey;
+  ctx.settings.spaceUri = spaceUri;
+
+  const e2eeMeta = await ctx.space.getRecord<VaultE2eeMetaRecord>(
+    META_COLLECTION_NSID,
+    E2EE_META_RKEY,
+    spaceUri
+  );
+
+  if (e2eeMeta?.value) {
+    ctx.settings.e2eeEnabled = true;
+    ctx.settings.e2eeSalt = e2eeMeta.value.salt;
+    ctx.settings.e2eeIterations = e2eeMeta.value.iterations;
+
+    let unlocked =
+      Boolean(ctx.e2eeKeys) && ctx.e2eeKeys?.spaceUri === spaceUri;
+    if (
+      !unlocked &&
+      ctx.settings.e2eeRememberKey &&
+      ctx.settings.e2eeKeyCache &&
+      ctx.settings.e2eeKeyCache.spaceUri === spaceUri
+    ) {
+      try {
+        ctx.e2eeKeys = await importCachedVaultKeys(ctx.settings.e2eeKeyCache);
+        unlocked = true;
+      } catch {
+        ctx.e2eeKeys = null;
+        ctx.settings.e2eeKeyCache = undefined;
+      }
+    }
+
+    if (!unlocked) {
+      if (ctx.e2eeKeys && ctx.e2eeKeys.spaceUri !== spaceUri) {
+        ctx.e2eeKeys = null;
+      }
+      if (
+        ctx.settings.e2eeKeyCache &&
+        ctx.settings.e2eeKeyCache.spaceUri !== spaceUri
+      ) {
+        ctx.settings.e2eeKeyCache = undefined;
+      }
+      await ctx.saveSettings();
+      ctx.updateStatusBar();
+      options.onNeedsUnlock?.(spaceUri);
+      return { status: "needs-unlock", spaceUri };
+    }
+  }
+
+  await ctx.saveSettings();
+  ctx.updateStatusBar();
+  await options.pullRemote();
+  return { status: "pulled", spaceUri };
 }
 
 export async function resolveActiveE2eeKeys(

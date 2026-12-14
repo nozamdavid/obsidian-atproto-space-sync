@@ -23,7 +23,7 @@ import {
 import { sanitizeSpaceKey } from "./atproto/recordCodec";
 import { AtprotoSpaceClient } from "./atproto/spaceClient";
 import { SyncPluginContext } from "./sync/context";
-import { ensureResolvedSpace } from "./sync/helpers";
+import { ensureResolvedSpace, handlePostSignIn } from "./sync/helpers";
 import {
   materializeAllDeferred,
   materializeReferencedAttachments
@@ -54,7 +54,7 @@ import {
   SpaceCommit,
   VaultE2eeMetaRecord
 } from "./types";
-import { ConfirmE2eeMigrationModal } from "./ui/modals";
+import { ConfirmE2eeMigrationModal, UnlockE2eeModal } from "./ui/modals";
 import { AtprotoSpaceSyncSettingTab } from "./ui/settingsTab";
 
 function toArrayBuffer(data: ArrayBuffer | ArrayBufferView): ArrayBuffer {
@@ -137,6 +137,7 @@ export default class AtprotoSpaceSyncPlugin
           this.updateStatusBar();
           this.settingTab?.onAuthStateChanged();
           new Notice("Signed in to ATProto successfully.");
+          await this.onSignedIn();
         } catch (err) {
           const msg = err instanceof Error ? err.message : String(err);
           new Notice(`ATProto OAuth sign-in failed: ${msg}`);
@@ -323,7 +324,47 @@ export default class AtprotoSpaceSyncPlugin
       : undefined;
     await this.saveSettings();
     this.updateStatusBar();
+    if (mode === "unlocked") {
+      await this.runAction(
+        () =>
+          pull(this, {
+            onChangesDetected: () => this.scheduler?.notifyActivity()
+          }),
+        "Pull"
+      );
+    }
+    this.settingTab?.onAuthStateChanged();
     return mode;
+  }
+
+  async onSignedIn(): Promise<void> {
+    this.settingTab?.onAuthStateChanged();
+    try {
+      await handlePostSignIn(this, {
+        pullRemote: async () => {
+          await this.runAction(
+            () =>
+              pull(this, {
+                onChangesDetected: () => this.scheduler?.notifyActivity()
+              }),
+            "Pull"
+          );
+          this.settingTab?.onAuthStateChanged();
+        },
+        onNeedsUnlock: () => {
+          this.settingTab?.onAuthStateChanged();
+          new Notice(
+            "Encrypted ATProto Space detected. Enter your passphrase to unlock and sync."
+          );
+          new UnlockE2eeModal(this.app, async (passphrase) => {
+            await this.enableOrUnlockE2ee(passphrase);
+            new Notice("Vault unlocked and synced.");
+          }).open();
+        }
+      });
+    } catch (err) {
+      console.error("[ATProto Sync] Post-sign-in Space check failed:", err);
+    }
   }
 
   async lockE2ee(clearRememberedKey = false): Promise<void> {
@@ -376,6 +417,7 @@ export default class AtprotoSpaceSyncPlugin
           this.updateStatusBar();
           new Notice("Signed in to ATProto successfully.");
           onSignedIn?.();
+          await this.onSignedIn();
         })
         .catch((err) => {
           const msg = err instanceof Error ? err.message : String(err);
@@ -515,7 +557,7 @@ export default class AtprotoSpaceSyncPlugin
     ) {
       return;
     }
-    const delayMs = Math.max(5, this.settings.autoPushDelaySeconds || 60) * 1000;
+    const delayMs = Math.max(5, this.settings.autoPushDelaySeconds || 10) * 1000;
     this.autoPushTimer = window.setTimeout(() => {
       this.autoPushTimer = null;
       if (!this.syncing && Object.keys(this.settings.operations).length > 0) {
