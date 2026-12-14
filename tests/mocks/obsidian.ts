@@ -255,6 +255,7 @@ export class Setting {
     setButtonText: (t: string) => unknown;
     setCta: () => unknown;
     setWarning: () => unknown;
+    setDestructive: () => unknown;
     setDisabled: (d: boolean) => unknown;
     onClick: (fn: () => unknown) => unknown;
   }) => unknown) {
@@ -262,6 +263,7 @@ export class Setting {
       setButtonText: () => api,
       setCta: () => api,
       setWarning: () => api,
+      setDestructive: () => api,
       setDisabled: () => api,
       onClick: () => api
     };
@@ -281,6 +283,7 @@ export class PluginSettingTab {
   }
 
   display() {}
+  update() {}
   hide() {}
 }
 

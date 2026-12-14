@@ -357,7 +357,7 @@ export function reconcileOfflineChanges(
   ops: Record<string, LocalOperationType>,
   syncedIndex: Record<string, SyncedItemMeta>,
   localPaths: LocalPathInput,
-  configDir = ".obsidian",
+  configDir = "",
   options?: ReconcileOfflineOptions
 ): void {
   const localMap = normalizeLocalPaths(localPaths);

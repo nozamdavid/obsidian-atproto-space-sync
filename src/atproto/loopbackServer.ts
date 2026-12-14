@@ -27,9 +27,7 @@ function loadNodeHttp(): typeof NodeHttp | null {
       typeof window !== "undefined"
         ? (window as unknown as { require?: (id: string) => unknown })
         : undefined;
-    const dynamicRequire =
-      win?.require ??
-      (globalThis as unknown as { require?: (id: string) => unknown }).require;
+    const dynamicRequire = win?.require;
     if (typeof dynamicRequire !== "function") {
       return null;
     }
@@ -134,7 +132,7 @@ export async function startLoopbackCallbackServer(options?: {
   // Prevent unhandled rejection if close() is called before waitForCallback() is awaited.
   callbackPromise.catch(() => {});
 
-  let timer: ReturnType<typeof setTimeout> | null = null;
+  let timer: number | null = null;
 
   const server = http.createServer((req, res) => {
     const reqUrl = new URL(req.url ?? "/", "http://127.0.0.1");
@@ -191,7 +189,7 @@ export async function startLoopbackCallbackServer(options?: {
   const closeServer = (): Promise<void> =>
     new Promise((resolve) => {
       if (timer !== null) {
-        clearTimeout(timer);
+        window.clearTimeout(timer);
         timer = null;
       }
       if (!server.listening) {
@@ -235,7 +233,7 @@ export async function startLoopbackCallbackServer(options?: {
   const port = address.port;
   const redirectUri = `http://127.0.0.1:${port}${callbackPath}`;
 
-  timer = setTimeout(() => {
+  timer = window.setTimeout(() => {
     finishError(
       new Error("Timed out waiting for ATProto OAuth browser callback")
     );

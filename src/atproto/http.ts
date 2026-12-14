@@ -14,7 +14,7 @@ export async function rawRequest(params: Omit<RequestUrlParam, "throw">) {
     get text() { return response.text; },
     get json(): unknown {
       try {
-        return response.json;
+        return response.json as unknown;
       } catch {
         return undefined;
       }

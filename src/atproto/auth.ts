@@ -98,8 +98,8 @@ function pdsSession({ accessJwt, refreshJwt }: SessionResponse): PdsSession {
   let expiresAt = Date.now() + 3_600_000;
   try {
     // The unverified JWT is only a hint for scheduling refresh.
-    const { exp } = JSON.parse(new TextDecoder().decode(base64UrlDecode(accessJwt.split(".")[1])));
-    if (Number.isFinite(exp)) expiresAt = exp * 1000;
+    const { exp } = JSON.parse(new TextDecoder().decode(base64UrlDecode(accessJwt.split(".")[1]))) as { exp?: number };
+    if (typeof exp === "number" && Number.isFinite(exp)) expiresAt = exp * 1000;
   } catch {
     // Opaque tokens use the fallback lifetime above.
   }

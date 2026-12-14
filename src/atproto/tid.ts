@@ -13,7 +13,7 @@ let clockId: number | null = null;
 function getClockId(): number {
   if (clockId === null) {
     const buf = new Uint16Array(1);
-    globalThis.crypto.getRandomValues(buf);
+    crypto.getRandomValues(buf);
     clockId = buf[0] & 0x3ff; // 10 bits (0..1023)
   }
   return clockId;

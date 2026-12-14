@@ -19,7 +19,7 @@ function publicFields({ kty, crv, x, y }: JsonWebKey): JsonWebKey {
 }
 
 export async function generateDpopKeyPair(): Promise<DpopKeyPairJwk> {
-  const { subtle } = globalThis.crypto;
+  const { subtle } = crypto;
   const pair = await subtle.generateKey(curve, true, ["sign", "verify"]);
   return {
     publicJwk: publicFields(await subtle.exportKey("jwk", pair.publicKey)),
@@ -28,11 +28,11 @@ export async function generateDpopKeyPair(): Promise<DpopKeyPairJwk> {
 }
 
 export function generateRandomState(): string {
-  return base64UrlEncode(globalThis.crypto.getRandomValues(new Uint8Array(32)));
+  return base64UrlEncode(crypto.getRandomValues(new Uint8Array(32)));
 }
 
 async function hash(value: string): Promise<string> {
-  const digest = await globalThis.crypto.subtle.digest("SHA-256", utf8.encode(value));
+  const digest = await crypto.subtle.digest("SHA-256", utf8.encode(value));
   return base64UrlEncode(new Uint8Array(digest));
 }
 
@@ -63,7 +63,7 @@ export async function createDpopProof({ keyPair, method, url, nonce, accessToken
     ath: accessToken ? await hash(accessToken) : undefined
   });
   const message = `${header}.${payload}`;
-  const { subtle } = globalThis.crypto;
+  const { subtle } = crypto;
   const key = await subtle.importKey("jwk", keyPair.privateJwk, curve, false, ["sign"]);
   const signature = await subtle.sign({ name: "ECDSA", hash: "SHA-256" }, key, utf8.encode(message));
   return `${message}.${base64UrlEncode(new Uint8Array(signature))}`;

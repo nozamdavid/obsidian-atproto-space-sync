@@ -36,7 +36,7 @@ function toArrayBuffer(bytes: Uint8Array): ArrayBuffer {
 
 function randomBytes(length: number): Uint8Array {
   const bytes = new Uint8Array(length);
-  globalThis.crypto.getRandomValues(bytes);
+  crypto.getRandomValues(bytes);
   return bytes;
 }
 
@@ -45,7 +45,7 @@ async function importSubkeys(
   rkeyKeyRaw: Uint8Array,
   spaceUri: string
 ): Promise<VaultCryptoKeys> {
-  const subtle = globalThis.crypto.subtle;
+  const subtle = crypto.subtle;
   const [encKey, rkeyKey] = await Promise.all([
     subtle.importKey(
       "raw",
@@ -81,7 +81,7 @@ export async function deriveVaultKeys(
   if (!passphrase) {
     throw new Error("E2EE passphrase cannot be empty.");
   }
-  const subtle = globalThis.crypto.subtle;
+  const subtle = crypto.subtle;
   const saltBytes = base64UrlDecode(saltB64);
   if (saltBytes.byteLength < 8) {
     throw new Error("Invalid E2EE salt.");
@@ -169,7 +169,7 @@ export async function encryptBytes(
   aad: string
 ): Promise<Uint8Array> {
   const iv = randomBytes(IV_BYTES);
-  const ciphertext = await globalThis.crypto.subtle.encrypt(
+  const ciphertext = await crypto.subtle.encrypt(
     {
       name: "AES-GCM",
       iv: toArrayBuffer(iv),
@@ -195,7 +195,7 @@ export async function decryptBytes(
   }
   const iv = envelope.slice(0, IV_BYTES);
   const ct = envelope.slice(IV_BYTES);
-  const plaintext = await globalThis.crypto.subtle.decrypt(
+  const plaintext = await crypto.subtle.decrypt(
     {
       name: "AES-GCM",
       iv: toArrayBuffer(iv),
@@ -227,7 +227,7 @@ export async function hmacHex(
   keys: VaultCryptoKeys,
   input: string
 ): Promise<string> {
-  const sig = await globalThis.crypto.subtle.sign(
+  const sig = await crypto.subtle.sign(
     "HMAC",
     keys.rkeyKey,
     toArrayBuffer(utf8Encode.encode(input))
@@ -268,7 +268,7 @@ export async function createE2eeMetaRecord(
   const salt = base64UrlEncode(randomBytes(SALT_BYTES));
   const keys = await deriveVaultKeys(passphrase, salt, spaceUri, iterations);
   const iv = randomBytes(IV_BYTES);
-  const ct = await globalThis.crypto.subtle.encrypt(
+  const ct = await crypto.subtle.encrypt(
     {
       name: "AES-GCM",
       iv: toArrayBuffer(iv),
@@ -320,7 +320,7 @@ export async function verifyVaultKeys(
   try {
     const iv = base64UrlDecode(meta.verifier.iv);
     const ct = base64UrlDecode(meta.verifier.ct);
-    const pt = await globalThis.crypto.subtle.decrypt(
+    const pt = await crypto.subtle.decrypt(
       {
         name: "AES-GCM",
         iv: toArrayBuffer(iv),

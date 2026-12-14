@@ -42,7 +42,7 @@ export async function sha256Hex(data: ArrayBuffer | Uint8Array | string): Promis
   const source = bytes instanceof Uint8Array && !(bytes.buffer instanceof ArrayBuffer)
     ? bytes.slice()
     : bytes as ArrayBuffer | Uint8Array<ArrayBuffer>;
-  const digest = await globalThis.crypto.subtle.digest("SHA-256", source);
+  const digest = await crypto.subtle.digest("SHA-256", source);
   return Array.from(new Uint8Array(digest), b => b.toString(16).padStart(2, "0")).join("");
 }
 

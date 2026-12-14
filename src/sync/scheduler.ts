@@ -18,7 +18,7 @@ export interface AdaptiveSchedulerOptions {
 }
 
 export class AdaptiveSyncScheduler {
-  private timer: ReturnType<typeof setTimeout> | null = null;
+  private timer: number | null = null;
   private running = false;
   private polling = false;
   private currentDelayMs: number;
@@ -54,7 +54,7 @@ export class AdaptiveSyncScheduler {
   stop(): void {
     this.running = false;
     if (this.timer !== null) {
-      clearTimeout(this.timer);
+      window.clearTimeout(this.timer);
       this.timer = null;
     }
   }
@@ -69,7 +69,7 @@ export class AdaptiveSyncScheduler {
     this.currentDelayMs = minMs;
     if (shouldReschedule && !this.polling) {
       if (this.timer !== null) {
-        clearTimeout(this.timer);
+        window.clearTimeout(this.timer);
         this.timer = null;
       }
       this.scheduleNext();
@@ -93,9 +93,9 @@ export class AdaptiveSyncScheduler {
   private scheduleNext(): void {
     if (!this.running) return;
     if (this.timer !== null) {
-      clearTimeout(this.timer);
+      window.clearTimeout(this.timer);
     }
-    this.timer = setTimeout(() => {
+    this.timer = window.setTimeout(() => {
       this.timer = null;
       void this.tick();
     }, this.currentDelayMs);

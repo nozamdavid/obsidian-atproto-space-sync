@@ -78,7 +78,7 @@ export default class AtprotoSpaceSyncPlugin
 
   private ribbonIconEl: HTMLElement | null = null;
   private statusBarEl: HTMLElement | null = null;
-  private autoPushTimer: ReturnType<typeof setTimeout> | null = null;
+  private autoPushTimer: number | null = null;
   private activeLoopbackSession: LoopbackCallbackSession | null = null;
   private scheduler: AdaptiveSyncScheduler | null = null;
   private readonly suppressedPaths = new Set<string>();
@@ -255,7 +255,7 @@ export default class AtprotoSpaceSyncPlugin
 
   onunload(): void {
     if (this.autoPushTimer !== null) {
-      clearTimeout(this.autoPushTimer);
+      window.clearTimeout(this.autoPushTimer);
       this.autoPushTimer = null;
     }
     this.scheduler?.stop();
@@ -497,7 +497,7 @@ export default class AtprotoSpaceSyncPlugin
 
   scheduleAutoPush(): void {
     if (this.autoPushTimer !== null) {
-      clearTimeout(this.autoPushTimer);
+      window.clearTimeout(this.autoPushTimer);
       this.autoPushTimer = null;
     }
     if (
@@ -508,7 +508,7 @@ export default class AtprotoSpaceSyncPlugin
       return;
     }
     const delayMs = Math.max(5, this.settings.autoPushDelaySeconds || 60) * 1000;
-    this.autoPushTimer = setTimeout(() => {
+    this.autoPushTimer = window.setTimeout(() => {
       this.autoPushTimer = null;
       if (!this.syncing && Object.keys(this.settings.operations).length > 0) {
         void push(this, { skipConfirmation: true }).catch((err) => {
@@ -736,11 +736,11 @@ export default class AtprotoSpaceSyncPlugin
       this.registerDomEvent(window, "blur", flushOnBlur);
       this.registerDomEvent(window, "focus", pullOnFocus);
     }
-    if (typeof document !== "undefined") {
-      this.registerDomEvent(document, "visibilitychange", () => {
-        if (document.visibilityState === "hidden") {
+    if (typeof activeDocument !== "undefined") {
+      this.registerDomEvent(activeDocument, "visibilitychange", () => {
+        if (activeDocument.visibilityState === "hidden") {
           flushOnBlur();
-        } else if (document.visibilityState === "visible") {
+        } else if (activeDocument.visibilityState === "visible") {
           pullOnFocus();
         }
       });

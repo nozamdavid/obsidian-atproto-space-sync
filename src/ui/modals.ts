@@ -95,7 +95,7 @@ export class ConfirmUndoModal extends Modal {
       .addButton((btn) =>
         btn
           .setButtonText("Undo Change")
-          .setWarning()
+          .setDestructive()
           .onClick(async () => {
             btn.setDisabled(true);
             try {
@@ -324,7 +324,7 @@ export class ConfirmResetModal extends Modal {
       .addButton((btn) =>
         btn
           .setButtonText("Reset Local Vault")
-          .setWarning()
+          .setDestructive()
           .onClick(() => {
             this.resolveOnce(true);
             this.close();
@@ -533,7 +533,7 @@ export class ConfirmE2eeMigrationModal extends Modal {
             : "Decrypt & Disable E2EE"
         );
         if (this.direction === "decrypt") {
-          btn.setWarning();
+          btn.setDestructive();
         } else {
           btn.setCta();
         }
