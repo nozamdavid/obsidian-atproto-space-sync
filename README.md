@@ -2,6 +2,27 @@
 
 Sync your Obsidian vault privately across desktop and mobile devices using **AT Protocol Spaces** (`com.atproto.space.*`) on your own Personal Data Server (PDS).
 
+## Installation & Setup
+
+### Install via BRAT (Desktop, iOS & Android)
+1. In Obsidian, open **Settings → Community plugins → Browse**, install and enable **BRAT**.
+2. Open **Settings → BRAT → Add Beta plugin**.
+3. Enter `https://github.com/nozamdavid/obsidian-atproto-space-sync` and click **Add Plugin**.
+4. Go to **Settings → Community plugins** and enable **ATProto Sync**.
+
+### Manual Install (Desktop)
+1. Download `main.js`, `manifest.json`, and `styles.css` from the [latest release](https://github.com/nozamdavid/obsidian-atproto-space-sync/releases/latest) (or run `npm run build`).
+2. Copy those files into `<your-vault>/.obsidian/plugins/atproto-space-sync/`.
+3. Enable **ATProto Sync** in **Settings → Community plugins**.
+
+### Getting Started
+1. Open **Settings → ATProto Sync**, enter your ATProto handle (e.g. `alice.bsky.social`), and click **Sign in with ATProto**.
+   - If your vault's ATProto Space already exists and is encrypted, you'll be prompted for your passphrase and synced automatically.
+   - If it exists and is unencrypted, it will pull automatically.
+   - For a new vault, click **Create / verify Space** and run **Sync now** (auto-push is enabled by default with a 10s debounce and flushes when you switch/close edited notes or leave Obsidian).
+
+*(For self-hosting the mobile OAuth callback site on your own `wisp.place` domain, see [INSTALL.md](./INSTALL.md).)*
+
 ## Screenshots
 
 ### Authentication & Space Configuration
@@ -68,16 +89,6 @@ In accordance with Obsidian's [Developer policies](https://docs.obsidian.md/Deve
   - **`https://public.api.bsky.app`**: used only as a fallback to resolve ATProto handles to DIDs if the configured PDS cannot resolve the handle.
   - **`https://atproto-sync-obsidian.wisp.place`**: static OAuth client metadata and HTTPS-to-`obsidian://` redirect page used during mobile OAuth sign-in. No vault contents or tokens ever pass through this site.
 - **No telemetry or ads**: This plugin contains zero analytics, tracking, or advertisements.
-
-## Installing in Obsidian
-
-See **[INSTALL.md](./INSTALL.md)** for full instructions covering **BRAT** installation (Desktop, iOS, and Android) and self-hosting [`oauth-site/`](./oauth-site/) via `wispctl`.
-
-Manual desktop install:
-
-1. Run `npm run build`.
-2. Copy `main.js`, `manifest.json`, and `styles.css` into `<your-vault>/.obsidian/plugins/atproto-space-sync/`.
-3. Enable **ATProto Sync** in Obsidian Settings → Community Plugins.
 
 ## Development
 
