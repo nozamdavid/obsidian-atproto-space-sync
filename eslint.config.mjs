@@ -9,7 +9,8 @@ export default defineConfig([
     "esbuild.config.mjs",
     "version-bump.mjs",
     "vitest.config.ts",
-    "tests/**"
+    "tests/**",
+    "oauth-site/**"
   ]),
   ...obsidianmd.configs.recommended,
   {

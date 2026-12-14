@@ -1,7 +1,17 @@
 import {
-  AtprotoError, DEFAULT_OAUTH_REDIRECT_URI, FILE_COLLECTION_NSID, FOLDER_COLLECTION_NSID,
-  META_COLLECTION_NSID, SPACE_TYPE_NSID, type AtprotoAuthManagerInterface, type DpopKeyPairJwk,
-  type OAuthSession, type PdsSession, type PendingOAuthState, type PluginSettings
+  AtprotoError,
+  DEFAULT_HOSTED_OAUTH_CLIENT_ID,
+  DEFAULT_HOSTED_OAUTH_REDIRECT_URI,
+  FILE_COLLECTION_NSID,
+  FOLDER_COLLECTION_NSID,
+  META_COLLECTION_NSID,
+  SPACE_TYPE_NSID,
+  type AtprotoAuthManagerInterface,
+  type DpopKeyPairJwk,
+  type OAuthSession,
+  type PdsSession,
+  type PendingOAuthState,
+  type PluginSettings
 } from "../types";
 import { isLoopbackClientId } from "./loopbackServer";
 import {
@@ -40,6 +50,61 @@ interface SessionResponse {
 }
 
 const DEFAULT_PDS = "https://bsky.social";
+const LEGACY_DEEP_LINK_REDIRECT_URI = "obsidian://atproto-space-sync";
+
+function deriveSiblingCallbackUri(clientId: string): string | null {
+  try {
+    const parsed = new URL(clientId);
+    if (parsed.protocol !== "https:") return null;
+    return new URL("./callback.html", parsed).href;
+  } catch {
+    return null;
+  }
+}
+
+function isLoopbackRedirectUri(uri: string): boolean {
+  try {
+    const parsed = new URL(uri);
+    return (
+      parsed.protocol === "http:" &&
+      (parsed.hostname === "127.0.0.1" ||
+        parsed.hostname === "localhost" ||
+        parsed.hostname === "[::1]")
+    );
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Resolves the effective hosted (HTTPS) OAuth client_id and redirect_uri used on
+ * mobile (or on desktop when the user configures a custom hosted client).
+ */
+export function resolveHostedOAuthConfig(
+  oauthClientId: string,
+  oauthRedirectUri: string
+): { clientId: string; redirectUri: string; isDefaultHosted: boolean } {
+  const trimmedClient = oauthClientId.trim();
+  const customClientId =
+    !trimmedClient || isLoopbackClientId(trimmedClient) ? "" : trimmedClient;
+  const clientId = customClientId || DEFAULT_HOSTED_OAUTH_CLIENT_ID;
+  const isDefaultHosted = clientId === DEFAULT_HOSTED_OAUTH_CLIENT_ID;
+
+  const derivedRedirect =
+    deriveSiblingCallbackUri(clientId) ?? DEFAULT_HOSTED_OAUTH_REDIRECT_URI;
+  const trimmedRedirect = oauthRedirectUri.trim();
+  const shouldUseDerived =
+    !trimmedRedirect ||
+    trimmedRedirect === LEGACY_DEEP_LINK_REDIRECT_URI ||
+    isLoopbackRedirectUri(trimmedRedirect) ||
+    (!isDefaultHosted && trimmedRedirect === DEFAULT_HOSTED_OAUTH_REDIRECT_URI);
+
+  return {
+    clientId,
+    redirectUri: shouldUseDerived ? derivedRedirect : trimmedRedirect,
+    isDefaultHosted
+  };
+}
 
 function endpoint(value: string): string {
   const url = new URL(value);
@@ -369,7 +434,7 @@ export class AtprotoAuthManager implements AtprotoAuthManagerInterface {
     Object.assign(settings, {
       did: "", handle: "", spaceUri: "", pendingOAuth: undefined,
       oauthSession: undefined, pdsSession: undefined, dpopKeyPair: undefined,
-      ...(clearLoopback ? { oauthClientId: "", oauthRedirectUri: DEFAULT_OAUTH_REDIRECT_URI } : {})
+      ...(clearLoopback ? { oauthClientId: "", oauthRedirectUri: "" } : {})
     });
   }
 }

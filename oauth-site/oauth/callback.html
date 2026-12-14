@@ -1,0 +1,126 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>ATProto Space Sync — Returning to Obsidian</title>
+  <style>
+    :root { color-scheme: light dark; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+      display: grid;
+      place-items: center;
+      min-height: 100svh;
+      margin: 0;
+      padding: 1.5rem;
+      line-height: 1.6;
+    }
+    main {
+      max-width: 34rem;
+      width: 100%;
+      padding: 1.75rem;
+      border-radius: 12px;
+      border: 1px solid color-mix(in srgb, currentColor 18%, transparent);
+    }
+    h1 { font-size: 1.3rem; margin: 0 0 0.5rem; }
+    p { margin: 0.5rem 0; }
+    .err { color: #dc2626; }
+    @media (prefers-color-scheme: dark) { .err { color: #f87171; } }
+    .actions { display: flex; flex-wrap: wrap; gap: 0.75rem; margin-top: 1rem; }
+    a.btn, button.btn {
+      display: inline-block;
+      padding: 0.55rem 1rem;
+      border-radius: 8px;
+      font-size: 0.95rem;
+      font-weight: 600;
+      text-decoration: none;
+      cursor: pointer;
+      border: 1px solid color-mix(in srgb, currentColor 25%, transparent);
+      background: color-mix(in srgb, currentColor 10%, transparent);
+      color: inherit;
+    }
+    pre {
+      background: color-mix(in srgb, currentColor 8%, transparent);
+      padding: 0.75rem 1rem;
+      border-radius: 8px;
+      overflow-x: auto;
+      font-size: 0.85rem;
+      white-space: pre-wrap;
+      word-break: break-all;
+    }
+  </style>
+</head>
+<body>
+  <main id="card">
+    <h1>Returning to Obsidian…</h1>
+    <p>Completing your ATProto Space Sync sign-in.</p>
+    <div class="actions">
+      <a class="btn" id="open-link" href="#">Open Obsidian</a>
+      <button class="btn" id="copy-btn" type="button">Copy callback URL</button>
+    </div>
+  </main>
+  <script>
+    (function () {
+      var raw = location.search.slice(1) || location.hash.slice(1);
+      var params = new URLSearchParams(raw);
+      var card = document.getElementById("card");
+
+      function showError(title, body, detail) {
+        card.innerHTML = "";
+        var h = document.createElement("h1");
+        h.textContent = title;
+        h.className = "err";
+        card.appendChild(h);
+
+        var p = document.createElement("p");
+        p.textContent = body;
+        card.appendChild(p);
+
+        if (detail) {
+          var pre = document.createElement("pre");
+          pre.textContent = detail;
+          card.appendChild(pre);
+        }
+      }
+
+      if (!raw) {
+        showError(
+          "Nothing to hand back",
+          "This OAuth callback page is only used at the end of a sign-in started from Obsidian."
+        );
+        return;
+      }
+
+      if (params.get("error")) {
+        var lines = [];
+        params.forEach(function (val, key) {
+          lines.push(key + " = " + val);
+        });
+        showError(
+          "ATProto sign-in was not completed",
+          params.get("error_description") || "The authorization server rejected the sign-in.",
+          lines.join("\n")
+        );
+        return;
+      }
+
+      var target = "obsidian://atproto-space-sync?" + raw;
+      var openLink = document.getElementById("open-link");
+      var copyBtn = document.getElementById("copy-btn");
+
+      openLink.href = target;
+      copyBtn.addEventListener("click", function () {
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText(target).then(function () {
+            copyBtn.textContent = "Copied!";
+          });
+        } else {
+          window.prompt("Copy this URL and paste it in Obsidian → Complete OAuth manually:", target);
+        }
+      });
+
+      location.replace(target);
+    })();
+  </script>
+</body>
+</html>

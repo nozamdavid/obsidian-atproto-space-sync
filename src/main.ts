@@ -117,6 +117,11 @@ export default class AtprotoSpaceSyncPlugin
     this.registerObsidianProtocolHandler(
       "atproto-space-sync",
       async (params) => {
+        if (params.error) {
+          const detail = params.error_description || params.error;
+          new Notice(`ATProto OAuth sign-in rejected: ${detail}`);
+          return;
+        }
         const code = params.code?.trim();
         const state = params.state?.trim();
         const iss = params.iss?.trim() || undefined;

@@ -37,8 +37,10 @@ Inspired by the official Obsidian community plugin [`richardx366/Obsidian-Google
 
 1. **OAuth 2.0 (PKCE + DPoP) — Recommended**:
    - Requests granular space scopes:
-     `atproto space:app.obsidianspace.vault?skey=*&collection=app.obsidianspace.file&collection=app.obsidianspace.folder&action=read_self&action=create&action=update&action=delete&manage=create&manage=update blob:*/*`
-   - Generates a persistent P-256 DPoP keypair via Web Crypto, supports Pushed Authorization Requests (PAR) and `use_dpop_nonce` retries, and handles callbacks via `obsidian://atproto-space-sync` (or manual callback paste on restricted mobile environments).
+     `atproto space:app.obsidianspace.vault?skey=*&collection=app.obsidianspace.file&collection=app.obsidianspace.folder&collection=app.obsidianspace.meta&action=read_self&action=create&action=update&action=delete&manage=create&manage=update blob:*/*`
+   - Generates a persistent P-256 DPoP keypair via Web Crypto, supports Pushed Authorization Requests (PAR) and `use_dpop_nonce` retries.
+   - **Desktop**: uses a built-in zero-config `127.0.0.1` loopback callback server.
+   - **Mobile (iOS & Android)**: uses the static [`oauth-site/`](./oauth-site/) metadata + HTTPS callback bounce page (deployable to `wisp.place`), returning to Obsidian via `obsidian://atproto-space-sync` (with manual copy/paste fallback).
 2. **PDS Session (Handle + Password) — Fallback / Self-Hosted Dev PDS**:
    - Authenticates via `com.atproto.server.createSession` and refreshes with `com.atproto.server.refreshSession`. (Note: per ATProto Spaces spec, PDSes do not accept app passwords for space endpoints; OAuth is strongly recommended for production accounts.)
 
@@ -53,6 +55,10 @@ npm run build     # Bundle main.js via esbuild
 
 ## Installing in Obsidian
 
+See **[INSTALL.md](./INSTALL.md)** for full instructions covering **BRAT** installation (Desktop, iOS, and Android) and deploying [`oauth-site/`](./oauth-site/) via `wispctl`.
+
+Manual desktop install:
+
 1. Run `npm run build`.
 2. Copy `main.js`, `manifest.json`, and `styles.css` into `<your-vault>/.obsidian/plugins/atproto-space-sync/`.
-3. Enable **ATProto Space Sync** in Obsidian Settings -> Community Plugins.
+3. Enable **ATProto Space Sync** in Obsidian Settings → Community Plugins.

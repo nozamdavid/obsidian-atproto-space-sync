@@ -275,7 +275,11 @@ export interface PluginSettings {
   recentConflicts: ConflictRecord[];
 }
 
-export const DEFAULT_OAUTH_REDIRECT_URI = "obsidian://atproto-space-sync";
+export const DEFAULT_HOSTED_OAUTH_CLIENT_ID =
+  "https://sites.wisp.place/noz.am/atproto-space-sync/oauth/client-metadata.json";
+export const DEFAULT_HOSTED_OAUTH_REDIRECT_URI =
+  "https://sites.wisp.place/noz.am/atproto-space-sync/oauth/callback.html";
+export const DEFAULT_OAUTH_REDIRECT_URI = DEFAULT_HOSTED_OAUTH_REDIRECT_URI;
 
 export const DEFAULT_SETTINGS: PluginSettings = {
   authMode: "oauth",
@@ -283,7 +287,7 @@ export const DEFAULT_SETTINGS: PluginSettings = {
   did: "",
   pdsUrl: "https://bsky.social",
   oauthClientId: "",
-  oauthRedirectUri: DEFAULT_OAUTH_REDIRECT_URI,
+  oauthRedirectUri: "",
   spaceType: SPACE_TYPE_NSID,
   spaceKey: "",
   spaceUri: "",

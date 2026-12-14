@@ -5,6 +5,7 @@ import {
   PluginSettingTab,
   type SettingDefinitionItem
 } from "obsidian";
+import { resolveHostedOAuthConfig } from "../atproto/auth";
 import { exportVaultKeysToCache } from "../atproto/e2ee";
 import {
   isLoopbackClientId,
@@ -23,7 +24,7 @@ import { reset } from "../sync/reset";
 import {
   AuthMode,
   ConflictStrategy,
-  DEFAULT_OAUTH_REDIRECT_URI,
+  DEFAULT_HOSTED_OAUTH_CLIENT_ID,
   SPACE_TYPE_NSID
 } from "../types";
 import { ConfirmE2eeMigrationModal, OAuthCallbackModal } from "./modals";
@@ -151,10 +152,10 @@ export class AtprotoSpaceSyncSettingTab extends PluginSettingTab {
             }
           },
           {
-            name: "OAuth client ID (optional on desktop)",
+            name: "OAuth client ID (optional)",
             desc: loopbackAvailable
-              ? "Leave blank on desktop for automatic zero-config localhost loopback OAuth. Enter a hosted HTTPS client-metadata.json URL to use a custom client."
-              : "URL to your hosted HTTPS OAuth client-metadata.json document (required on mobile).",
+              ? "Leave blank on desktop for automatic localhost loopback OAuth. Enter a hosted HTTPS client-metadata.json URL to use a hosted client."
+              : `Leave blank to use the default hosted wisp.place client (${DEFAULT_HOSTED_OAUTH_CLIENT_ID}), or enter your own HTTPS client-metadata.json URL.`,
             visible: isOAuth,
             render: (setting) => {
               const customClientId = isLoopbackClientId(settings.oauthClientId)
@@ -165,7 +166,7 @@ export class AtprotoSpaceSyncSettingTab extends PluginSettingTab {
                   .setPlaceholder(
                     loopbackAvailable
                       ? "Automatic (desktop localhost loopback)"
-                      : "https://example.com/client-metadata.json"
+                      : DEFAULT_HOSTED_OAUTH_CLIENT_ID
                   )
                   .setValue(customClientId)
                   .onChange(async (val) => {
@@ -177,21 +178,28 @@ export class AtprotoSpaceSyncSettingTab extends PluginSettingTab {
             }
           },
           {
-            name: "OAuth redirect URI",
-            desc: `Deep link registered in Obsidian (${DEFAULT_OAUTH_REDIRECT_URI}). Must match your client metadata.`,
+            name: "OAuth redirect URI (optional)",
+            desc: "HTTPS callback page that bounces back to Obsidian (obsidian://atproto-space-sync). Leave blank to auto-derive callback.html next to your client metadata.",
             visible: () => isOAuth() && !isUsingLoopback(),
             render: (setting) => {
+              const resolved = resolveHostedOAuthConfig(
+                settings.oauthClientId,
+                settings.oauthRedirectUri
+              );
+              const displayedRedirect =
+                settings.oauthRedirectUri.trim() === "" ||
+                settings.oauthRedirectUri.startsWith("http://127.0.0.1:") ||
+                settings.oauthRedirectUri.startsWith("http://localhost:") ||
+                settings.oauthRedirectUri.trim() ===
+                  "obsidian://atproto-space-sync"
+                  ? ""
+                  : settings.oauthRedirectUri;
               setting.addText((text) =>
                 text
-                  .setPlaceholder(DEFAULT_OAUTH_REDIRECT_URI)
-                  .setValue(
-                    settings.oauthRedirectUri.startsWith("http://127.0.0.1:")
-                      ? DEFAULT_OAUTH_REDIRECT_URI
-                      : settings.oauthRedirectUri
-                  )
+                  .setPlaceholder(resolved.redirectUri)
+                  .setValue(displayedRedirect)
                   .onChange(async (val) => {
-                    settings.oauthRedirectUri =
-                      val.trim() || DEFAULT_OAUTH_REDIRECT_URI;
+                    settings.oauthRedirectUri = val.trim();
                     await this.plugin.saveSettings();
                   })
               );
@@ -199,7 +207,9 @@ export class AtprotoSpaceSyncSettingTab extends PluginSettingTab {
           },
           {
             name: "OAuth sign-in",
-            desc: "Starts a temporary local callback server on desktop (or uses your custom client metadata), opens your browser to authorize, and completes sign-in.",
+            desc: loopbackAvailable
+              ? "Starts a temporary local callback server on desktop (or uses your custom client metadata), opens your browser to authorize, and completes sign-in."
+              : "Opens your browser to authorize via the hosted HTTPS OAuth callback page and returns to Obsidian automatically.",
             visible: isOAuth,
             render: (setting) => {
               setting
@@ -222,13 +232,6 @@ export class AtprotoSpaceSyncSettingTab extends PluginSettingTab {
                       const shouldUseLoopback =
                         isLoopbackServerSupported() && !activeCustomClientId;
 
-                      if (!shouldUseLoopback && !activeCustomClientId) {
-                        new Notice(
-                          "Please enter a hosted HTTPS OAuth client ID (localhost loopback OAuth is desktop-only)."
-                        );
-                        return;
-                      }
-
                       btn.setDisabled(true);
                       try {
                         let authorizeUrl: string;
@@ -239,12 +242,14 @@ export class AtprotoSpaceSyncSettingTab extends PluginSettingTab {
                           );
                           authorizeUrl = res.authorizeUrl;
                         } else {
+                          const hosted = resolveHostedOAuthConfig(
+                            settings.oauthClientId,
+                            settings.oauthRedirectUri
+                          );
                           const res = await auth.startOAuthFlow({
                             handleOrDid,
-                            clientId: activeCustomClientId,
-                            redirectUri:
-                              settings.oauthRedirectUri.trim() ||
-                              DEFAULT_OAUTH_REDIRECT_URI,
+                            clientId: hosted.clientId,
+                            redirectUri: hosted.redirectUri,
                             spaceType: settings.spaceType
                           });
                           authorizeUrl = res.authorizeUrl;
@@ -262,7 +267,7 @@ export class AtprotoSpaceSyncSettingTab extends PluginSettingTab {
                         new Notice(
                           shouldUseLoopback
                             ? "Browser opened for ATProto OAuth. Complete login there — sign-in will finish automatically."
-                            : "Browser opened for ATProto OAuth. If auto-redirect does not fire, use 'Complete OAuth manually'."
+                            : "Browser opened for ATProto OAuth. If Obsidian does not reopen automatically, copy the callback URL and use 'Complete OAuth manually'."
                         );
                         this.update();
                       } catch (err) {

@@ -1,0 +1,19 @@
+{
+  "client_id": "https://sites.wisp.place/noz.am/atproto-space-sync/oauth/client-metadata.json",
+  "client_name": "ATProto Space Sync for Obsidian",
+  "client_uri": "https://sites.wisp.place/noz.am/atproto-space-sync",
+  "redirect_uris": [
+    "https://sites.wisp.place/noz.am/atproto-space-sync/oauth/callback.html"
+  ],
+  "scope": "atproto space:app.obsidianspace.vault?skey=*&collection=app.obsidianspace.file&collection=app.obsidianspace.folder&collection=app.obsidianspace.meta&action=read_self&action=create&action=update&action=delete&manage=create&manage=update blob:*/*",
+  "grant_types": [
+    "authorization_code",
+    "refresh_token"
+  ],
+  "response_types": [
+    "code"
+  ],
+  "token_endpoint_auth_method": "none",
+  "application_type": "native",
+  "dpop_bound_access_tokens": true
+}
