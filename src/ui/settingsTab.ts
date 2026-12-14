@@ -6,6 +6,10 @@ import {
 } from "../atproto/loopbackServer";
 import { buildSpaceUri, sanitizeSpaceKey } from "../atproto/recordCodec";
 import { SyncPluginContext } from "../sync/context";
+import {
+  migrateSpaceToEncrypted,
+  migrateSpaceToPlaintext
+} from "../sync/migrateE2ee";
 import { pull } from "../sync/pull";
 import { push } from "../sync/push";
 import { reset } from "../sync/reset";
@@ -15,7 +19,7 @@ import {
   DEFAULT_OAUTH_REDIRECT_URI,
   SPACE_TYPE_NSID
 } from "../types";
-import { OAuthCallbackModal } from "./modals";
+import { ConfirmE2eeMigrationModal, OAuthCallbackModal } from "./modals";
 
 export interface SyncPluginWithCommands extends SyncPluginContext {
   runFullSync(): Promise<void>;
@@ -548,6 +552,57 @@ export class AtprotoSpaceSyncSettingTab extends PluginSettingTab {
         );
 
       if (isUnlocked) {
+        new Setting(containerEl)
+          .setName("Migrate existing Space records")
+          .setDesc(
+            "Re-encrypt older plaintext records already in this Space, or decrypt everything back to plaintext and disable E2EE."
+          )
+          .addButton((btn) =>
+            btn
+              .setButtonText("Re-encrypt Existing Space")
+              .setCta()
+              .onClick(async () => {
+                const confirmed = await ConfirmE2eeMigrationModal.prompt(
+                  this.app,
+                  "encrypt"
+                );
+                if (!confirmed) return;
+                btn.setDisabled(true);
+                try {
+                  await migrateSpaceToEncrypted(this.plugin);
+                  this.display();
+                } catch (err) {
+                  const msg = err instanceof Error ? err.message : String(err);
+                  new Notice(`Space re-encryption failed: ${msg}`);
+                } finally {
+                  btn.setDisabled(false);
+                }
+              })
+          )
+          .addButton((btn) =>
+            btn
+              .setButtonText("Decrypt & Disable E2EE")
+              .setWarning()
+              .onClick(async () => {
+                const confirmed = await ConfirmE2eeMigrationModal.prompt(
+                  this.app,
+                  "decrypt"
+                );
+                if (!confirmed) return;
+                btn.setDisabled(true);
+                try {
+                  await migrateSpaceToPlaintext(this.plugin);
+                  this.e2eePassphrase = "";
+                  this.display();
+                } catch (err) {
+                  const msg = err instanceof Error ? err.message : String(err);
+                  new Notice(`Space decryption failed: ${msg}`);
+                } finally {
+                  btn.setDisabled(false);
+                }
+              })
+          );
+
         new Setting(containerEl)
           .setName("Lock vault encryption")
           .setDesc("Clear the unlocked key from memory (and local device cache).")

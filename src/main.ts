@@ -32,6 +32,10 @@ import {
   recordRename,
   shouldIgnorePath
 } from "./sync/operations";
+import {
+  migrateSpaceToEncrypted,
+  migrateSpaceToPlaintext
+} from "./sync/migrateE2ee";
 import { pull } from "./sync/pull";
 import { push } from "./sync/push";
 import { reset } from "./sync/reset";
@@ -45,6 +49,7 @@ import {
   SpaceCommit,
   VaultE2eeMetaRecord
 } from "./types";
+import { ConfirmE2eeMigrationModal } from "./ui/modals";
 import { AtprotoSpaceSyncSettingTab } from "./ui/settingsTab";
 
 function toArrayBuffer(data: ArrayBuffer | ArrayBufferView): ArrayBuffer {
@@ -176,6 +181,32 @@ export default class AtprotoSpaceSyncPlugin
       name: "Reset local vault to ATProto Space",
       callback: () => {
         void this.runAction(() => reset(this), "Reset");
+      }
+    });
+
+    this.addCommand({
+      id: "migrate-encrypt",
+      name: "Re-encrypt existing ATProto Space records (E2EE)",
+      callback: () => {
+        void this.runAction(async () => {
+          const ok = await ConfirmE2eeMigrationModal.prompt(this.app, "encrypt");
+          if (!ok) return false;
+          await migrateSpaceToEncrypted(this);
+          return true;
+        }, "Re-encrypt Space");
+      }
+    });
+
+    this.addCommand({
+      id: "migrate-decrypt",
+      name: "Decrypt ATProto Space records & disable E2EE",
+      callback: () => {
+        void this.runAction(async () => {
+          const ok = await ConfirmE2eeMigrationModal.prompt(this.app, "decrypt");
+          if (!ok) return false;
+          await migrateSpaceToPlaintext(this);
+          return true;
+        }, "Decrypt Space");
       }
     });
 

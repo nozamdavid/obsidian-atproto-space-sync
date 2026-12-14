@@ -462,3 +462,90 @@ export class OAuthCallbackModal extends Modal {
     this.contentEl.empty();
   }
 }
+
+export class ConfirmE2eeMigrationModal extends Modal {
+  private readonly direction: "encrypt" | "decrypt";
+  private readonly onResolve: (confirmed: boolean) => void;
+  private resolved = false;
+
+  constructor(
+    app: App,
+    direction: "encrypt" | "decrypt",
+    onResolve: (confirmed: boolean) => void
+  ) {
+    super(app);
+    this.direction = direction;
+    this.onResolve = onResolve;
+  }
+
+  static prompt(
+    app: App,
+    direction: "encrypt" | "decrypt"
+  ): Promise<boolean> {
+    return new Promise((resolve) => {
+      new ConfirmE2eeMigrationModal(app, direction, resolve).open();
+    });
+  }
+
+  private resolveOnce(value: boolean): void {
+    if (this.resolved) return;
+    this.resolved = true;
+    this.onResolve(value);
+  }
+
+  onOpen(): void {
+    const { contentEl } = this;
+    contentEl.empty();
+
+    if (this.direction === "encrypt") {
+      this.setTitle("Re-encrypt Existing ATProto Space");
+      const callout = contentEl.createDiv({ cls: "atproto-callout is-info" });
+      callout.createEl("p", {
+        text: "This will read all unencrypted notes, folders, and attachments in your ATProto Space, re-upload them encrypted with AES-256-GCM under opaque keys, and delete the old plaintext records."
+      });
+      callout.createEl("p", {
+        text: "Note: For maximum privacy (zero historical plaintext in your PDS operation log), consider switching to a fresh Space Key instead."
+      });
+    } else {
+      this.setTitle("Decrypt Space & Disable E2EE");
+      const callout = contentEl.createDiv({
+        cls: "atproto-callout is-warning"
+      });
+      callout.createEl("p", {
+        text: "Warning: This will decrypt every encrypted note, folder, and attachment in your ATProto Space back to plaintext, delete the encrypted records and E2EE header, and turn off E2EE."
+      });
+      callout.createEl("p", {
+        text: "Afterward, records will still be private to your Personal Space access policy, but will no longer be end-to-end encrypted."
+      });
+    }
+
+    new Setting(contentEl)
+      .addButton((btn) =>
+        btn.setButtonText("Cancel").onClick(() => {
+          this.resolveOnce(false);
+          this.close();
+        })
+      )
+      .addButton((btn) => {
+        btn.setButtonText(
+          this.direction === "encrypt"
+            ? "Re-encrypt Space"
+            : "Decrypt & Disable E2EE"
+        );
+        if (this.direction === "decrypt") {
+          btn.setWarning();
+        } else {
+          btn.setCta();
+        }
+        btn.onClick(() => {
+          this.resolveOnce(true);
+          this.close();
+        });
+      });
+  }
+
+  onClose(): void {
+    this.contentEl.empty();
+    this.resolveOnce(false);
+  }
+}

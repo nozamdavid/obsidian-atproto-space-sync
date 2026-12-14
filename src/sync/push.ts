@@ -217,31 +217,47 @@ export async function push(
           isConfig,
           e2ee
         );
-        const existing =
-          ctx.settings.syncedIndex[rkey] ??
-          findSyncedByPath(ctx.settings.syncedIndex, folderPath);
+        const existingAtTarget = ctx.settings.syncedIndex[rkey];
+        const existingByPath = findSyncedByPath(
+          ctx.settings.syncedIndex,
+          folderPath
+        );
 
         writes.push({
-          $type: existing
+          $type: existingAtTarget
             ? "com.atproto.space.applyWrites#update"
             : "com.atproto.space.applyWrites#create",
           collection: FOLDER_COLLECTION_NSID,
-          rkey: existing?.rkey ?? rkey,
+          rkey,
           value: record as unknown as Record<string, unknown>
         });
         tracking.push({
           action: "upsert",
           path: folderPath,
-          rkey: existing?.rkey ?? rkey,
+          rkey,
           meta: {
             path: folderPath,
             kind: "folder",
             collection: FOLDER_COLLECTION_NSID,
-            rkey: existing?.rkey ?? rkey,
-            cid: existing?.cid ?? "",
+            rkey,
+            cid: existingAtTarget?.cid ?? "",
             isConfig
           }
         });
+
+        // If migrating between plaintext (d-...) and E2EE (de-...), remove stale old rkey
+        if (existingByPath && existingByPath.rkey !== rkey) {
+          writes.push({
+            $type: "com.atproto.space.applyWrites#delete",
+            collection: existingByPath.collection,
+            rkey: existingByPath.rkey
+          });
+          tracking.push({
+            action: "delete",
+            path: folderPath,
+            rkey: existingByPath.rkey
+          });
+        }
       }
     }
 
@@ -262,9 +278,11 @@ export async function push(
         const expectedRkey = e2ee
           ? await encryptedFilePathToRkey(e2ee, filePath)
           : await filePathToRkey(filePath);
-        const existingMeta =
-          ctx.settings.syncedIndex[expectedRkey] ??
-          findSyncedByPath(ctx.settings.syncedIndex, filePath);
+        const existingAtTarget = ctx.settings.syncedIndex[expectedRkey];
+        const existingByPath = findSyncedByPath(
+          ctx.settings.syncedIndex,
+          filePath
+        );
 
         const encoded = await encodeFileToRecord({
           path: filePath,
@@ -272,55 +290,76 @@ export async function push(
           mtime: localData.mtime,
           isConfig,
           uploadBlob: (data, mimeType) => ctx.space.uploadBlob(data, mimeType),
-          existingMeta,
+          existingMeta: existingAtTarget,
           e2ee
         });
 
         encodedCount += 1;
         syncNotice.setMessage(getSyncMessage(25, 75, encodedCount, totalFiles));
 
-        // No-op optimization: skip if contentHash matches synced state
-        if (existingMeta && existingMeta.contentHash === encoded.contentHash) {
+        // No-op optimization: only skip if contentHash matches AND rkey hasn't changed (same encryption mode)
+        if (
+          existingAtTarget &&
+          existingAtTarget.contentHash === encoded.contentHash &&
+          (!existingByPath || existingByPath.rkey === encoded.rkey)
+        ) {
           return null;
         }
 
-        const rkey = existingMeta?.rkey ?? encoded.rkey;
-        const op: SpaceWriteOp = {
-          $type: existingMeta
-            ? "com.atproto.space.applyWrites#update"
-            : "com.atproto.space.applyWrites#create",
-          collection: FILE_COLLECTION_NSID,
-          rkey,
-          value: encoded.record as unknown as Record<string, unknown>
-        };
-
-        const track: PendingWriteTracking = {
-          action: "upsert",
-          path: filePath,
-          rkey,
-          meta: {
-            path: filePath,
-            kind: "file",
+        const rkey = encoded.rkey;
+        const ops: SpaceWriteOp[] = [
+          {
+            $type: existingAtTarget
+              ? "com.atproto.space.applyWrites#update"
+              : "com.atproto.space.applyWrites#create",
             collection: FILE_COLLECTION_NSID,
             rkey,
-            cid: existingMeta?.cid ?? "",
-            contentHash: encoded.contentHash,
-            blobCid: encoded.blobCid,
-            size: localData.bytes.byteLength,
-            mtime: Math.trunc(localData.mtime),
-            isConfig
+            value: encoded.record as unknown as Record<string, unknown>
           }
-        };
+        ];
+        const tracks: PendingWriteTracking[] = [
+          {
+            action: "upsert",
+            path: filePath,
+            rkey,
+            meta: {
+              path: filePath,
+              kind: "file",
+              collection: FILE_COLLECTION_NSID,
+              rkey,
+              cid: existingAtTarget?.cid ?? "",
+              contentHash: encoded.contentHash,
+              blobCid: encoded.blobCid,
+              size: localData.bytes.byteLength,
+              mtime: Math.trunc(localData.mtime),
+              isConfig
+            }
+          }
+        ];
 
-        return { op, track };
+        // If switching between plaintext (f-...) and E2EE (fe-...), delete the old rkey too
+        if (existingByPath && existingByPath.rkey !== rkey) {
+          ops.push({
+            $type: "com.atproto.space.applyWrites#delete",
+            collection: existingByPath.collection,
+            rkey: existingByPath.rkey
+          });
+          tracks.push({
+            action: "delete",
+            path: filePath,
+            rkey: existingByPath.rkey
+          });
+        }
+
+        return { ops, tracks };
       }),
       6
     );
 
     for (const item of preparedFiles) {
       if (item) {
-        writes.push(item.op);
-        tracking.push(item.track);
+        writes.push(...item.ops);
+        tracking.push(...item.tracks);
       }
     }
 
