@@ -321,7 +321,7 @@ export async function migrateSpaceToEncrypted(
 /**
  * Decrypts all E2EE files and folders in the remote ATProto Space back into
  * plaintext records (`f-...` / `d-...`), removes old encrypted records and the
- * `app.obsidianspace.meta/e2ee` header, and disables E2EE locally.
+ * `am.noz.obsidian-atproto-sync.meta/e2ee` header, and disables E2EE locally.
  */
 export async function migrateSpaceToPlaintext(
   ctx: SyncPluginContext,

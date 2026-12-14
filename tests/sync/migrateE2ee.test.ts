@@ -120,7 +120,7 @@ function createInMemorySpace(spaceUri: string) {
 
 describe("E2EE push rkey transition & full Space migration", () => {
   const spaceUri =
-    "at:space/did:plc:alice123/app.obsidianspace.vault/test-vault";
+    "at:space/did:plc:alice123/am.noz.obsidian-atproto-sync.vault/test-vault";
 
   it("push transitions an edited legacy f-... plaintext file to a new TID/E2EE record and deletes the old f-... record", async () => {
     const space = createInMemorySpace(spaceUri);
@@ -280,7 +280,7 @@ describe("E2EE push rkey transition & full Space migration", () => {
     expect(decStats).toEqual({
       migratedFiles: 2,
       migratedFolders: 1,
-      deletedLegacyRecords: 1, // deletes app.obsidianspace.meta/e2ee; TIDs updated in place
+      deletedLegacyRecords: 1, // deletes am.noz.obsidian-atproto-sync.meta/e2ee; TIDs updated in place
       skippedAlreadyMigrated: 0
     });
     expect(devA.ctx.settings.e2eeEnabled).toBe(false);

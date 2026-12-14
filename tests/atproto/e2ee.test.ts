@@ -20,7 +20,7 @@ import {
   VaultFileRecord
 } from "../../src/types";
 
-const SPACE_URI = "at:space/did:plc:alice123/app.obsidianspace.vault/my-vault";
+const SPACE_URI = "at:space/did:plc:alice123/am.noz.obsidian-atproto-sync.vault/my-vault";
 const FAST_ITERATIONS = 10_000;
 
 describe("E2EE vault encryption", () => {
@@ -51,7 +51,7 @@ describe("E2EE vault encryption", () => {
       unlockWithE2eeMeta(
         "correct horse battery staple",
         meta,
-        "at:space/did:plc:other/app.obsidianspace.vault/my-vault"
+        "at:space/did:plc:other/am.noz.obsidian-atproto-sync.vault/my-vault"
       )
     ).rejects.toThrow(/Incorrect E2EE passphrase/);
   });

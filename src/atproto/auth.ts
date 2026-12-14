@@ -431,10 +431,13 @@ export class AtprotoAuthManager implements AtprotoAuthManagerInterface {
     this.parNonce = undefined;
     const settings = this.getSettings();
     const clearLoopback = isLoopbackClientId(settings.oauthClientId ?? "");
+    const resetLegacySpaceType =
+      settings.spaceType === "app.obsidianspace.vault";
     Object.assign(settings, {
       did: "", handle: "", spaceUri: "", pendingOAuth: undefined,
       oauthSession: undefined, pdsSession: undefined, dpopKeyPair: undefined,
-      ...(clearLoopback ? { oauthClientId: "", oauthRedirectUri: "" } : {})
+      ...(clearLoopback ? { oauthClientId: "", oauthRedirectUri: "" } : {}),
+      ...(resetLegacySpaceType ? { spaceType: SPACE_TYPE_NSID } : {})
     });
   }
 }

@@ -179,7 +179,7 @@ describe("atvault-inspired features: TID identity, observed deletes, lazy attach
 
   it("renames a TID-backed E2EE binary file as a single #update without re-uploading its blob, and renames remotely on Device B", async () => {
     const spaceUri =
-      "at:space/did:plc:alice123/app.obsidianspace.vault/test-vault";
+      "at:space/did:plc:alice123/am.noz.obsidian-atproto-sync.vault/test-vault";
     const { keys } = await createE2eeMetaRecord("rename-pass", spaceUri, 10_000);
 
     const largeBytes = new Uint8Array(INLINE_TEXT_MAX_BYTES + 1024);

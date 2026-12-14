@@ -26,7 +26,7 @@ describe("paths and keys", () => {
   });
   it("parses space addresses and rejects incomplete or malformed values", () => {
     const uri = buildSpaceUri("did:plc:abc", SPACE_TYPE_NSID, "notes");
-    expect(uri).toBe("at:space/did:plc:abc/app.obsidianspace.vault/notes");
+    expect(uri).toBe("at:space/did:plc:abc/am.noz.obsidian-atproto-sync.vault/notes");
     expect(parseSpaceUri(uri)).toEqual({ spaceDid: "did:plc:abc", spaceType: SPACE_TYPE_NSID, skey: "notes" });
     for (const bad of ["at://example", uri + "/other", uri + "?x", "at:space/a/b/.."]) {
       expect(parseSpaceUri(bad)).toBeNull();

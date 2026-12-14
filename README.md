@@ -49,13 +49,13 @@ Sync your Obsidian vault privately across desktop and mobile devices using **AT 
 
 ### How ATProto Spaces Are Used (`0016-permissioned-data`)
 - **Space Addressing**: Each vault maps to a private personal space:
-  `at:space/<your-did>/app.obsidianspace.vault/<skey>`
+  `at:space/<your-did>/am.noz.obsidian-atproto-sync.vault/<skey>`
   created with `com.atproto.personalspace.policy` so only your own account and authorized apps can read or write it.
-- **Custom Lexicons** (see [`lexicons/app/obsidianspace/`](./lexicons/app/obsidianspace/)):
-  - `app.obsidianspace.vault` — Space type declaration (`type: "space"`).
-  - `app.obsidianspace.file` — Vault file record keyed by permanent 13-character ATProto TID (backwards-compatible with legacy `f-`/`fe-` hashed keys). Small UTF-8 text files (≤ 64 KiB, such as Markdown notes and JSON) are stored inline for single-round-trip incremental sync; larger files and binary attachments (images, PDFs, audio) are uploaded via `com.atproto.repo.uploadBlob` and fetched via `com.atproto.space.getBlob`.
-  - `app.obsidianspace.folder` — Folder record to preserve empty folders.
-  - `app.obsidianspace.meta` — Optional vault metadata record (`rkey: "e2ee"`) storing PBKDF2-SHA256 salt, iteration count, and AES-256-GCM passphrase verifier when optional End-to-End Encryption is enabled.
+- **Custom Lexicons** (see [`lexicons/am/noz/obsidian-atproto-sync/`](./lexicons/am/noz/obsidian-atproto-sync/)):
+  - `am.noz.obsidian-atproto-sync.vault` — Space type declaration (`type: "space"`).
+  - `am.noz.obsidian-atproto-sync.file` — Vault file record keyed by permanent 13-character ATProto TID (backwards-compatible with legacy `f-`/`fe-` hashed keys). Small UTF-8 text files (≤ 64 KiB, such as Markdown notes and JSON) are stored inline for single-round-trip incremental sync; larger files and binary attachments (images, PDFs, audio) are uploaded via `com.atproto.repo.uploadBlob` and fetched via `com.atproto.space.getBlob`.
+  - `am.noz.obsidian-atproto-sync.folder` — Folder record to preserve empty folders.
+  - `am.noz.obsidian-atproto-sync.meta` — Optional vault metadata record (`rkey: "e2ee"`) storing PBKDF2-SHA256 salt, iteration count, and AES-256-GCM passphrase verifier when optional End-to-End Encryption is enabled.
 - **Optional Client-Side E2EE (Off by Default)**:
   - Enable in **Settings → End-to-end encryption (optional)** to encrypt note contents, binary attachments, and file/folder paths with AES-256-GCM (PBKDF2-SHA256 600,000 iterations + HKDF domain-separated subkeys) so even your PDS host cannot inspect your vault.
 - **Incremental & Self-Healing Sync**:
@@ -71,7 +71,7 @@ Sync your Obsidian vault privately across desktop and mobile devices using **AT 
 
 1. **OAuth 2.0 (PKCE + DPoP) — Recommended**:
    - Requests granular space scopes:
-     `atproto space:app.obsidianspace.vault?skey=*&collection=app.obsidianspace.file&collection=app.obsidianspace.folder&collection=app.obsidianspace.meta&action=read_self&action=create&action=update&action=delete&manage=create&manage=update blob:*/*`
+     `atproto space:am.noz.obsidian-atproto-sync.vault?skey=*&collection=am.noz.obsidian-atproto-sync.file&collection=am.noz.obsidian-atproto-sync.folder&collection=am.noz.obsidian-atproto-sync.meta&action=read_self&action=create&action=update&action=delete&manage=create&manage=update blob:*/*`
    - Generates a persistent P-256 DPoP keypair via Web Crypto, supports Pushed Authorization Requests (PAR) and `use_dpop_nonce` retries.
    - **Desktop**: uses a built-in zero-config `127.0.0.1` loopback callback server.
    - **Mobile (iOS & Android)**: uses the static [`oauth-site/`](./oauth-site/) metadata + HTTPS callback bounce page (`https://atproto-sync-obsidian.wisp.place`), returning to Obsidian via `obsidian://atproto-space-sync` (with manual copy/paste fallback).

@@ -10,7 +10,7 @@ describe("loopbackServer", () => {
   it("builds a spec-compliant ATProto http://localhost client_id", () => {
     const redirectUri = "http://127.0.0.1:43210/callback";
     const scope =
-      "atproto space:app.obsidianspace.vault?skey=*&action=read_self blob:*/*";
+      "atproto space:am.noz.obsidian-atproto-sync.vault?skey=*&action=read_self blob:*/*";
     const clientId = buildLoopbackClientId(redirectUri, scope);
 
     expect(clientId.startsWith("http://localhost?")).toBe(true);

@@ -5,7 +5,7 @@
   "redirect_uris": [
     "https://atproto-sync-obsidian.wisp.place/oauth/callback.html"
   ],
-  "scope": "atproto space:app.obsidianspace.vault?skey=*&collection=app.obsidianspace.file&collection=app.obsidianspace.folder&collection=app.obsidianspace.meta&action=read_self&action=create&action=update&action=delete&manage=create&manage=update blob:*/*",
+  "scope": "atproto space:am.noz.obsidian-atproto-sync.vault?skey=*&collection=am.noz.obsidian-atproto-sync.file&collection=am.noz.obsidian-atproto-sync.folder&collection=am.noz.obsidian-atproto-sync.meta&action=read_self&action=create&action=update&action=delete&manage=create&manage=update blob:*/*",
   "grant_types": [
     "authorization_code",
     "refresh_token"

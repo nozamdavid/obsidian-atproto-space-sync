@@ -61,7 +61,7 @@ export function createTestHarness(
     handle: "alice.bsky.social",
     pdsUrl: "https://pds.example",
     spaceKey: "test-vault",
-    spaceUri: "at:space/did:plc:alice123/app.obsidianspace.vault/test-vault",
+    spaceUri: "at:space/did:plc:alice123/am.noz.obsidian-atproto-sync.vault/test-vault",
     ...overrides
   };
 

@@ -2,10 +2,10 @@
  * Shared types, constants, and module contracts for ATProto Sync.
  */
 
-export const SPACE_TYPE_NSID = "app.obsidianspace.vault";
-export const FILE_COLLECTION_NSID = "app.obsidianspace.file";
-export const FOLDER_COLLECTION_NSID = "app.obsidianspace.folder";
-export const META_COLLECTION_NSID = "app.obsidianspace.meta";
+export const SPACE_TYPE_NSID = "am.noz.obsidian-atproto-sync.vault";
+export const FILE_COLLECTION_NSID = "am.noz.obsidian-atproto-sync.file";
+export const FOLDER_COLLECTION_NSID = "am.noz.obsidian-atproto-sync.folder";
+export const META_COLLECTION_NSID = "am.noz.obsidian-atproto-sync.meta";
 export const E2EE_META_RKEY = "e2ee";
 export const PERSONAL_SPACE_POLICY_TYPE = "com.atproto.personalspace.policy";
 

@@ -1,6 +1,6 @@
 {
   "lexicon": 1,
-  "id": "app.obsidianspace.vault",
+  "id": "am.noz.obsidian-atproto-sync.vault",
   "defs": {
     "main": {
       "type": "space",
@@ -8,9 +8,9 @@
       "key": "any",
       "title": "Obsidian Vault",
       "collections": [
-        "app.obsidianspace.file",
-        "app.obsidianspace.folder",
-        "app.obsidianspace.meta"
+        "am.noz.obsidian-atproto-sync.file",
+        "am.noz.obsidian-atproto-sync.folder",
+        "am.noz.obsidian-atproto-sync.meta"
       ]
     }
   }

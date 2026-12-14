@@ -11,7 +11,7 @@ import { createTestHarness } from "./testHelpers";
 
 describe("post-sign-in E2EE detection, auto-pull, and defaults", () => {
   const spaceUri =
-    "at:space/did:plc:alice123/app.obsidianspace.vault/test-vault";
+    "at:space/did:plc:alice123/am.noz.obsidian-atproto-sync.vault/test-vault";
 
   it("enables auto-push by default with a 10-second delay", () => {
     expect(DEFAULT_SETTINGS.autoPush).toBe(true);

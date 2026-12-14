@@ -1,6 +1,6 @@
 {
   "lexicon": 1,
-  "id": "app.obsidianspace.meta",
+  "id": "am.noz.obsidian-atproto-sync.meta",
   "defs": {
     "main": {
       "type": "record",

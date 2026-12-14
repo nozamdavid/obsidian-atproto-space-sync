@@ -13,7 +13,7 @@ import { createTestHarness } from "./testHelpers";
 describe("E2EE push + pull sync integration", () => {
   it("pushes encrypted notes/folders from Device A and pulls/decrypts cleanly on Device B", async () => {
     const spaceUri =
-      "at:space/did:plc:alice123/app.obsidianspace.vault/test-vault";
+      "at:space/did:plc:alice123/am.noz.obsidian-atproto-sync.vault/test-vault";
     const { meta, keys } = await createE2eeMetaRecord(
       "vault-passphrase-123",
       spaceUri,
