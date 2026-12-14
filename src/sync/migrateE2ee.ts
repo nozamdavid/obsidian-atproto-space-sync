@@ -5,9 +5,11 @@ import {
   decodeRecordToBytes,
   encodeFileToRecord,
   encodeFolderToRecord,
+  extractInlineText,
   isEncryptedFileRecord,
   isEncryptedFolderRecord
 } from "../atproto/recordCodec";
+import { isTid } from "../atproto/tid";
 import {
   E2EE_META_RKEY,
   FILE_COLLECTION_NSID,
@@ -142,14 +144,15 @@ export async function migrateSpaceToEncrypted(
 
     let completed = 0;
 
-    // 1. Re-encrypt folders
+    // 1. Re-encrypt folders (preserve permanent TIDs in place)
     for (const { rkey: oldRkey, record } of plaintextFolders) {
       const normPath = normalizePath(record.path);
       const isConfig = Boolean(record.isConfig);
       const { rkey: newRkey, record: encRecord } = await encodeFolderToRecord(
         normPath,
         isConfig,
-        e2ee
+        e2ee,
+        isTid(oldRkey) ? oldRkey : undefined
       );
       const existsAtTarget = existingRemoteKeys.has(
         `${FOLDER_COLLECTION_NSID}:${newRkey}`
@@ -210,8 +213,10 @@ export async function migrateSpaceToEncrypted(
           mtime: record.mtime,
           isConfig,
           uploadBlob: (data, mimeType) => ctx.space.uploadBlob(data, mimeType),
-          e2ee
+          e2ee,
+          rkey: isTid(oldRkey) ? oldRkey : undefined
         });
+        const baseContent = extractInlineText(normPath, rawBytes);
 
         const existsAtTarget = existingRemoteKeys.has(
           `${FILE_COLLECTION_NSID}:${encoded.rkey}`
@@ -246,9 +251,11 @@ export async function migrateSpaceToEncrypted(
               cid: "",
               contentHash: encoded.contentHash,
               blobCid: encoded.blobCid,
+              blobSize: encoded.blobSize,
               size: rawBytes.byteLength,
               mtime: Math.trunc(record.mtime),
-              isConfig
+              isConfig,
+              ...(baseContent !== undefined ? { baseContent } : {})
             }
           }
         };
@@ -395,13 +402,18 @@ export async function migrateSpaceToPlaintext(
 
     let completed = 0;
 
-    // 1. Decrypt folders
+    // 1. Decrypt folders (preserve permanent TIDs in place)
     for (const { rkey: oldRkey, record } of encryptedFolders) {
       const hydrated = await decodeFolderRecordMeta(record, oldRkey, e2ee);
       const normPath = normalizePath(hydrated.path);
       const isConfig = Boolean(hydrated.isConfig);
       const { rkey: newRkey, record: plainRecord } =
-        await encodeFolderToRecord(normPath, isConfig);
+        await encodeFolderToRecord(
+          normPath,
+          isConfig,
+          undefined,
+          isTid(oldRkey) ? oldRkey : undefined
+        );
       const existsAtTarget = existingRemoteKeys.has(
         `${FOLDER_COLLECTION_NSID}:${newRkey}`
       );
@@ -463,8 +475,10 @@ export async function migrateSpaceToPlaintext(
           bytes: rawBytes,
           mtime: hydrated.mtime,
           isConfig,
-          uploadBlob: (data, mimeType) => ctx.space.uploadBlob(data, mimeType)
+          uploadBlob: (data, mimeType) => ctx.space.uploadBlob(data, mimeType),
+          rkey: isTid(oldRkey) ? oldRkey : undefined
         });
+        const baseContent = extractInlineText(normPath, rawBytes);
 
         const existsAtTarget = existingRemoteKeys.has(
           `${FILE_COLLECTION_NSID}:${encoded.rkey}`
@@ -499,9 +513,11 @@ export async function migrateSpaceToPlaintext(
               cid: "",
               contentHash: encoded.contentHash,
               blobCid: encoded.blobCid,
+              blobSize: encoded.blobSize,
               size: rawBytes.byteLength,
               mtime: Math.trunc(hydrated.mtime),
-              isConfig
+              isConfig,
+              ...(baseContent !== undefined ? { baseContent } : {})
             }
           }
         };

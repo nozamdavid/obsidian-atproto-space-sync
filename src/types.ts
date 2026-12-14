@@ -12,6 +12,13 @@ export const PERSONAL_SPACE_POLICY_TYPE = "com.atproto.personalspace.policy";
 /** Inline UTF-8 threshold (64 KiB). Larger or binary files are stored as ATProto blobs. */
 export const INLINE_TEXT_MAX_BYTES = 64 * 1024;
 
+/** Default threshold (5 MiB) above which remote blob attachments are deferred until opened. */
+export const DEFAULT_LAZY_ATTACHMENT_THRESHOLD_BYTES = 5 * 1024 * 1024;
+
+/** Default adaptive polling bounds (seconds). */
+export const DEFAULT_POLL_MIN_SECONDS = 10;
+export const DEFAULT_POLL_MAX_SECONDS = 60;
+
 /** Maximum number of writes per com.atproto.space.applyWrites transaction (PDS limit is 200). */
 export const MAX_APPLY_WRITES_BATCH = 200;
 
@@ -188,9 +195,14 @@ export interface SyncedItemMeta {
   cid: string;
   contentHash?: string;
   blobCid?: string;
+  blobSize?: number;
   size?: number;
   mtime?: number;
   isConfig?: boolean;
+  /** Last synced UTF-8 text body (≤ 64 KiB), kept as common ancestor for 3-way line merges. */
+  baseContent?: string;
+  /** True when a large remote attachment was intentionally deferred (not yet downloaded to disk). */
+  deferred?: boolean;
 }
 
 export interface ConflictRecord {
@@ -230,6 +242,18 @@ export interface PluginSettings {
   conflictStrategy: ConflictStrategy;
   ignorePatterns: string[];
 
+  /** Adaptive background polling & focus/blur sync. */
+  adaptivePolling: boolean;
+  pollMinSeconds: number;
+  pollMaxSeconds: number;
+
+  /** Deletion safety: only propagate deletes observed live in Obsidian. */
+  observedDeletesOnly: boolean;
+
+  /** Lazy attachment downloads for large remote blobs. */
+  lazyAttachmentsEnabled: boolean;
+  lazyAttachmentThresholdBytes: number;
+
   /** Optional client-side End-to-End Encryption (AES-256-GCM). */
   e2eeEnabled: boolean;
   e2eeRememberKey: boolean;
@@ -239,7 +263,9 @@ export interface PluginSettings {
 
   /** Persistent sync state. */
   operations: Record<string, LocalOperationType>;
-  /** Maps rkey -> synced metadata for both files (f-...) and folders (d-...). */
+  /** Maps a renamed local path -> permanent TID rkey so renames update in place instead of delete+create. */
+  renamedRkeys: Record<string, string>;
+  /** Maps rkey -> synced metadata for files (TID / legacy f-/fe-) and folders (TID / legacy d-/de-). */
   syncedIndex: Record<string, SyncedItemMeta>;
   /** Last synced space repo revision (TID) used as `since` in listRepoOps. */
   lastRepoRev: string;
@@ -266,9 +292,16 @@ export const DEFAULT_SETTINGS: PluginSettings = {
   syncConfigFiles: false,
   conflictStrategy: "keep-both",
   ignorePatterns: [".DS_Store", "Thumbs.db", ".trash/"],
+  adaptivePolling: true,
+  pollMinSeconds: DEFAULT_POLL_MIN_SECONDS,
+  pollMaxSeconds: DEFAULT_POLL_MAX_SECONDS,
+  observedDeletesOnly: true,
+  lazyAttachmentsEnabled: true,
+  lazyAttachmentThresholdBytes: DEFAULT_LAZY_ATTACHMENT_THRESHOLD_BYTES,
   e2eeEnabled: false,
   e2eeRememberKey: true,
   operations: {},
+  renamedRkeys: {},
   syncedIndex: {},
   lastRepoRev: "",
   lastCommitData: "",

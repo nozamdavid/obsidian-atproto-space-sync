@@ -27,7 +27,11 @@ Inspired by the official Obsidian community plugin [`richardx366/Obsidian-Google
 - **Incremental & Self-Healing Sync**:
   - **Pull** calls `com.atproto.space.listRepoOps(since: lastRepoRev)` to fetch only new operations since the last commit revision, automatically falling back to full `com.atproto.space.listRecords` if the oplog is empty, truncated, or uninitialized.
   - **Push** uploads any changed binary/large blobs first, then applies creates, updates, and deletes atomically in batches via `com.atproto.space.applyWrites` (auto-chunked within the PDS 200-write and payload-size limits).
-- **Content-Hash Conflict Resolution**: Every synced file tracks a SHA-256 `contentHash`. When both local and remote changed with differing hashes, configurable conflict strategies apply (`keep-both` conflict copy by default, `keep-local`, or `keep-remote`).
+- **Three-Way Line Merge & Conflict Safety**: Stores the last synced UTF-8 ancestor (`baseContent`) so non-overlapping edits from two devices merge silently without conflict markers (`<<<<<<<`), falling back to conflict copies (`keep-both` default), `keep-local`, or `keep-remote` only on genuinely overlapping edits or binaries.
+- **Permanent TID Document Identity**: New files and folders receive a permanent 13-character ATProto TID (`rkey`), making renames a single-record path update (reusing unchanged blobs with zero re-upload) while staying backwards-compatible with legacy path-hashed keys.
+- **Observed-Delete Safety**: Enabled by default so files merely absent on disk during a scan are restored rather than deleting remote records; only deletions observed live in Obsidian propagate.
+- **Lazy-Loaded Large Attachments**: Remote blobs over 5 MB (configurable) are deferred during sync and automatically downloaded (and decrypted if E2EE) when you open a note that embeds or links to them.
+- **Adaptive Polling & Focus/Blur Sync**: Polls starting at 10s (backing off to 60s when idle, snapping back to 10s on any local or remote change), pulls on window focus, and flushes pending edits on blur when auto-push is enabled.
 
 ## Authentication
 

@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { createE2eeMetaRecord } from "../../src/atproto/e2ee";
+import { filePathToRkey, sha256Hex } from "../../src/atproto/recordCodec";
+import { isTid } from "../../src/atproto/tid";
 import {
   migrateSpaceToEncrypted,
   migrateSpaceToPlaintext
@@ -15,6 +17,7 @@ import {
   META_COLLECTION_NSID,
   SpaceRecordEntry,
   SpaceWriteOp,
+  VaultFileRecord,
   VaultSpaceRecord
 } from "../../src/types";
 import { createTestHarness } from "./testHelpers";
@@ -119,44 +122,64 @@ describe("E2EE push rkey transition & full Space migration", () => {
   const spaceUri =
     "at:space/did:plc:alice123/app.obsidianspace.vault/test-vault";
 
-  it("push transitions an edited plaintext file to fe-... and deletes the old f-... record", async () => {
+  it("push transitions an edited legacy f-... plaintext file to a new TID/E2EE record and deletes the old f-... record", async () => {
     const space = createInMemorySpace(spaceUri);
-    const devA = createTestHarness({
-      e2eeEnabled: false,
-      spaceUri,
-      operations: { "Notes/Plan.md": "create" }
+    const legacyRkey = await filePathToRkey("Notes/Plan.md");
+    const legacyContent = "v1 plaintext";
+    const legacyHash = await sha256Hex(legacyContent);
+    const legacyRec: VaultFileRecord = {
+      $type: FILE_COLLECTION_NSID,
+      path: "Notes/Plan.md",
+      encoding: "utf-8",
+      text: legacyContent,
+      contentHash: legacyHash,
+      size: legacyContent.length,
+      mtime: 1_700_000_000_000,
+      updatedAt: new Date().toISOString()
+    };
+
+    // Seed remote Space & local syncedIndex with a legacy f-... plaintext record
+    space.records.set(`${FILE_COLLECTION_NSID}:${legacyRkey}`, {
+      collection: FILE_COLLECTION_NSID,
+      rkey: legacyRkey,
+      cid: "bafy-legacy-1",
+      value: legacyRec
     });
-    devA.putLocalFile("Notes/Plan.md", "v1 plaintext");
-    space.bind(devA);
 
-    // 1. Initial plaintext push
-    expect(await push(devA.ctx, { skipConfirmation: true })).toBe(true);
-    const oldFileKeys = Array.from(space.records.keys()).filter((k) =>
-      k.startsWith(`${FILE_COLLECTION_NSID}:`)
-    );
-    expect(oldFileKeys).toHaveLength(1);
-    expect(oldFileKeys[0]).toContain(`${FILE_COLLECTION_NSID}:f-`);
-
-    // 2. Enable E2EE and edit the existing file
     const { keys } = await createE2eeMetaRecord("pass-1", spaceUri, 10_000);
-    devA.ctx.settings.e2eeEnabled = true;
-    devA.ctx.e2eeKeys = keys;
+    const devA = createTestHarness({
+      e2eeEnabled: true,
+      spaceUri,
+      operations: { "Notes/Plan.md": "modify" },
+      syncedIndex: {
+        [legacyRkey]: {
+          path: "Notes/Plan.md",
+          kind: "file",
+          collection: FILE_COLLECTION_NSID,
+          rkey: legacyRkey,
+          cid: "bafy-legacy-1",
+          contentHash: legacyHash
+        }
+      }
+    });
     devA.putLocalFile("Notes/Plan.md", "v2 encrypted");
-    devA.ctx.settings.operations["Notes/Plan.md"] = "modify";
+    space.bind(devA);
+    devA.ctx.e2eeKeys = keys;
 
     expect(await push(devA.ctx, { skipConfirmation: true })).toBe(true);
 
-    // Old f-... record must be gone and replaced by fe-...
+    // Old legacy f-... record must be deleted and replaced by an encrypted TID record
     const newFileKeys = Array.from(space.records.keys()).filter((k) =>
       k.startsWith(`${FILE_COLLECTION_NSID}:`)
     );
     expect(newFileKeys).toHaveLength(1);
-    expect(newFileKeys[0]).toContain(`${FILE_COLLECTION_NSID}:fe-`);
+    const newRkey = newFileKeys[0].slice(`${FILE_COLLECTION_NSID}:`.length);
+    expect(isTid(newRkey)).toBe(true);
     expect(JSON.stringify(Array.from(space.records.values()))).not.toContain(
       "v2 encrypted"
     );
 
-    // 3. Another E2EE device pulls and decrypts with matching AAD
+    // Another E2EE device pulls and decrypts with matching AAD
     const devB = createTestHarness({ e2eeEnabled: true, spaceUri });
     space.bind(devB);
     devB.ctx.e2eeKeys = keys;
@@ -164,17 +187,18 @@ describe("E2EE push rkey transition & full Space migration", () => {
     expect(devB.readLocalText("Notes/Plan.md")).toBe("v2 encrypted");
   });
 
-  it("migrates an existing plaintext Space (inline + blob + folder) to E2EE and back to plaintext cleanly", async () => {
+  it("migrates an existing plaintext Space (inline + blob + folder) to E2EE in-place (preserving TIDs) and back to plaintext cleanly", async () => {
     const space = createInMemorySpace(spaceUri);
     const largeAttachment = new Uint8Array(INLINE_TEXT_MAX_BYTES + 2048);
     for (let i = 0; i < largeAttachment.length; i++) {
       largeAttachment[i] = (i * 17 + 3) & 0xff;
     }
 
-    // 1. Populate Space in plaintext mode
+    // 1. Populate Space in plaintext mode (uses permanent TIDs)
     const devA = createTestHarness({
       e2eeEnabled: false,
       spaceUri,
+      lazyAttachmentsEnabled: false,
       operations: {
         Journal: "create",
         "Journal/Entry.md": "create",
@@ -188,6 +212,7 @@ describe("E2EE push rkey transition & full Space migration", () => {
 
     expect(await push(devA.ctx, { skipConfirmation: true })).toBe(true);
     expect(space.records.size).toBe(3);
+    const initialTidKeys = Array.from(space.records.keys()).sort();
 
     // 2. Initialize E2EE metadata & run migrateSpaceToEncrypted
     const { meta, keys } = await createE2eeMetaRecord(
@@ -210,28 +235,15 @@ describe("E2EE push rkey transition & full Space migration", () => {
     expect(encStats).toEqual({
       migratedFiles: 2,
       migratedFolders: 1,
-      deletedLegacyRecords: 3,
+      deletedLegacyRecords: 0, // TID records update cleanly in place!
       skippedAlreadyMigrated: 0
     });
 
-    // Verify all upserts came before deletes in the migration batch
-    const encBatch =
-      space.recordedWriteBatches[space.recordedWriteBatches.length - 1];
-    const firstDeleteIdx = encBatch.findIndex(
-      (w) => w.$type === "com.atproto.space.applyWrites#delete"
-    );
-    const lastUpsertIdx = Math.max(
-      ...encBatch.map((w, i) =>
-        w.$type !== "com.atproto.space.applyWrites#delete" ? i : -1
-      )
-    );
-    expect(lastUpsertIdx).toBeLessThan(firstDeleteIdx);
-
-    // Verify zero plaintext records remain (only meta + de-... + 2x fe-...)
-    const encKeys = Array.from(space.records.keys());
-    expect(encKeys).toHaveLength(4);
-    expect(encKeys.some((k) => k.startsWith(`${FILE_COLLECTION_NSID}:f-`))).toBe(false);
-    expect(encKeys.some((k) => k.startsWith(`${FOLDER_COLLECTION_NSID}:d-`))).toBe(false);
+    // Verify all original TIDs were preserved and zero plaintext remains
+    const encDataKeys = Array.from(space.records.keys())
+      .filter((k) => !k.startsWith(`${META_COLLECTION_NSID}:`))
+      .sort();
+    expect(encDataKeys).toEqual(initialTidKeys);
     expect(JSON.stringify(Array.from(space.records.values()))).not.toContain(
       "Journal/Entry.md"
     );
@@ -245,7 +257,11 @@ describe("E2EE push rkey transition & full Space migration", () => {
     expect(encAgain.skippedAlreadyMigrated).toBe(3);
 
     // Fresh E2EE device pulls all encrypted files & binary blob intact
-    const devEncrypted = createTestHarness({ e2eeEnabled: true, spaceUri });
+    const devEncrypted = createTestHarness({
+      e2eeEnabled: true,
+      spaceUri,
+      lazyAttachmentsEnabled: false
+    });
     space.bind(devEncrypted);
     devEncrypted.ctx.e2eeKeys = keys;
     expect(await pull(devEncrypted.ctx, { silenceNotices: true })).toBe(true);
@@ -264,21 +280,22 @@ describe("E2EE push rkey transition & full Space migration", () => {
     expect(decStats).toEqual({
       migratedFiles: 2,
       migratedFolders: 1,
-      deletedLegacyRecords: 4, // 2 fe- + 1 de- + 1 e2ee meta
+      deletedLegacyRecords: 1, // deletes app.obsidianspace.meta/e2ee; TIDs updated in place
       skippedAlreadyMigrated: 0
     });
     expect(devA.ctx.settings.e2eeEnabled).toBe(false);
     expect(devA.ctx.e2eeKeys).toBeNull();
 
-    // Verify no encrypted records or meta/e2ee remain
-    const plainKeys = Array.from(space.records.keys());
-    expect(plainKeys).toHaveLength(3);
-    expect(plainKeys.some((k) => k.startsWith(`${META_COLLECTION_NSID}:`))).toBe(false);
-    expect(plainKeys.some((k) => k.startsWith(`${FILE_COLLECTION_NSID}:fe-`))).toBe(false);
-    expect(plainKeys.some((k) => k.startsWith(`${FOLDER_COLLECTION_NSID}:de-`))).toBe(false);
+    // Verify meta/e2ee is deleted and TIDs are preserved
+    const plainKeys = Array.from(space.records.keys()).sort();
+    expect(plainKeys).toEqual(initialTidKeys);
 
     // Fresh plaintext device (no E2EE keys) pulls everything intact!
-    const devPlain = createTestHarness({ e2eeEnabled: false, spaceUri });
+    const devPlain = createTestHarness({
+      e2eeEnabled: false,
+      spaceUri,
+      lazyAttachmentsEnabled: false
+    });
     space.bind(devPlain);
     expect(await pull(devPlain.ctx, { silenceNotices: true })).toBe(true);
     expect(devPlain.readLocalText("Journal/Entry.md")).toBe(

@@ -3,6 +3,7 @@ import {
   decodeFileRecordMeta,
   decodeFolderRecordMeta,
   decodeRecordToBytes,
+  extractInlineText,
   sha256Hex
 } from "../atproto/recordCodec";
 import {
@@ -186,6 +187,18 @@ export async function reset(
             { rkey, e2ee }
           );
           await ctx.upsertFile(filePath, bytes, record.mtime);
+          const baseContent = extractInlineText(
+            filePath,
+            new Uint8Array(bytes)
+          );
+          if (baseContent !== undefined && newSyncedIndex[rkey]) {
+            newSyncedIndex[rkey].baseContent = baseContent;
+          }
+        } else if (localData && newSyncedIndex[rkey]) {
+          const baseContent = extractInlineText(filePath, localData.bytes);
+          if (baseContent !== undefined) {
+            newSyncedIndex[rkey].baseContent = baseContent;
+          }
         }
 
         restored += 1;
@@ -198,6 +211,7 @@ export async function reset(
 
     ctx.settings.syncedIndex = newSyncedIndex;
     ctx.settings.operations = {};
+    ctx.settings.renamedRkeys = {};
     ctx.settings.recentConflicts = [];
 
     await ctx.endSync(syncNotice, latestCommit);

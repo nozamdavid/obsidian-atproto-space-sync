@@ -1,10 +1,10 @@
 import { Notice, TFolder, normalizePath } from "obsidian";
-import { encryptedFilePathToRkey } from "../atproto/e2ee";
 import {
   encodeFileToRecord,
   encodeFolderToRecord,
-  filePathToRkey
+  extractInlineText
 } from "../atproto/recordCodec";
+import { isTid, mintTid } from "../atproto/tid";
 import {
   FILE_COLLECTION_NSID,
   FOLDER_COLLECTION_NSID,
@@ -100,7 +100,11 @@ export async function push(
     ctx.settings.operations,
     ctx.settings.syncedIndex,
     localPaths,
-    ctx.app.vault.configDir
+    ctx.app.vault.configDir,
+    {
+      observedDeletesOnly: ctx.settings.observedDeletesOnly,
+      renamedRkeys: ctx.settings.renamedRkeys
+    }
   );
   await detectPendingConfigChanges(ctx);
 
@@ -208,20 +212,36 @@ export async function push(
     }
 
     // 5b. Folders (sorted by depth ascending)
+    const renamedRkeys = ctx.settings.renamedRkeys ?? {};
     const folderBatches = foldersToBatches(folderPaths);
     for (const batch of folderBatches) {
       for (const folderPath of batch) {
         const isConfig = isConfigPath(folderPath, configDir);
+        const renamedTid = renamedRkeys[folderPath];
+        const existingByPath = renamedTid
+          ? ctx.settings.syncedIndex[renamedTid]
+          : findSyncedByPath(ctx.settings.syncedIndex, folderPath);
+
+        const matchesMode = (meta: SyncedItemMeta | undefined): boolean => {
+          if (!meta) return false;
+          if (isTid(meta.rkey)) return true;
+          return e2ee ? meta.rkey.startsWith("de-") : meta.rkey.startsWith("d-");
+        };
+
+        const targetRkey =
+          renamedTid && isTid(renamedTid)
+            ? renamedTid
+            : matchesMode(existingByPath)
+              ? existingByPath!.rkey
+              : mintTid();
+
         const { rkey, record } = await encodeFolderToRecord(
           folderPath,
           isConfig,
-          e2ee
+          e2ee,
+          targetRkey
         );
         const existingAtTarget = ctx.settings.syncedIndex[rkey];
-        const existingByPath = findSyncedByPath(
-          ctx.settings.syncedIndex,
-          folderPath
-        );
 
         writes.push({
           $type: existingAtTarget
@@ -245,7 +265,7 @@ export async function push(
           }
         });
 
-        // If migrating between plaintext (d-...) and E2EE (de-...), remove stale old rkey
+        // If migrating from a legacy path-hashed rkey to a new rkey, delete old rkey
         if (existingByPath && existingByPath.rkey !== rkey) {
           writes.push({
             $type: "com.atproto.space.applyWrites#delete",
@@ -275,14 +295,25 @@ export async function push(
         }
 
         const isConfig = isConfigPath(filePath, configDir);
-        const expectedRkey = e2ee
-          ? await encryptedFilePathToRkey(e2ee, filePath)
-          : await filePathToRkey(filePath);
-        const existingAtTarget = ctx.settings.syncedIndex[expectedRkey];
-        const existingByPath = findSyncedByPath(
-          ctx.settings.syncedIndex,
-          filePath
-        );
+        const renamedTid = renamedRkeys[filePath];
+        const existingByPath = renamedTid
+          ? ctx.settings.syncedIndex[renamedTid]
+          : findSyncedByPath(ctx.settings.syncedIndex, filePath);
+
+        const matchesMode = (meta: SyncedItemMeta | undefined): boolean => {
+          if (!meta) return false;
+          if (isTid(meta.rkey)) return true;
+          return e2ee ? meta.rkey.startsWith("fe-") : meta.rkey.startsWith("f-");
+        };
+
+        const targetRkey =
+          renamedTid && isTid(renamedTid)
+            ? renamedTid
+            : matchesMode(existingByPath)
+              ? existingByPath!.rkey
+              : mintTid();
+
+        const existingAtTarget = ctx.settings.syncedIndex[targetRkey];
 
         const encoded = await encodeFileToRecord({
           path: filePath,
@@ -291,22 +322,25 @@ export async function push(
           isConfig,
           uploadBlob: (data, mimeType) => ctx.space.uploadBlob(data, mimeType),
           existingMeta: existingAtTarget,
-          e2ee
+          e2ee,
+          rkey: targetRkey
         });
 
         encodedCount += 1;
         syncNotice.setMessage(getSyncMessage(25, 75, encodedCount, totalFiles));
 
-        // No-op optimization: only skip if contentHash matches AND rkey hasn't changed (same encryption mode)
+        // No-op optimization: skip only if contentHash, path, AND rkey are all unchanged
         if (
           existingAtTarget &&
           existingAtTarget.contentHash === encoded.contentHash &&
+          normalizePath(existingAtTarget.path) === normalizePath(filePath) &&
           (!existingByPath || existingByPath.rkey === encoded.rkey)
         ) {
           return null;
         }
 
         const rkey = encoded.rkey;
+        const baseContent = extractInlineText(filePath, localData.bytes);
         const ops: SpaceWriteOp[] = [
           {
             $type: existingAtTarget
@@ -330,14 +364,16 @@ export async function push(
               cid: existingAtTarget?.cid ?? "",
               contentHash: encoded.contentHash,
               blobCid: encoded.blobCid,
+              blobSize: encoded.blobSize,
               size: localData.bytes.byteLength,
               mtime: Math.trunc(localData.mtime),
-              isConfig
+              isConfig,
+              ...(baseContent !== undefined ? { baseContent } : {})
             }
           }
         ];
 
-        // If switching between plaintext (f-...) and E2EE (fe-...), delete the old rkey too
+        // If switching from a legacy path-hashed rkey to a new rkey, delete old rkey
         if (existingByPath && existingByPath.rkey !== rkey) {
           ops.push({
             $type: "com.atproto.space.applyWrites#delete",
@@ -382,9 +418,12 @@ export async function push(
       }
     }
 
-    // 7. Clear processed operations & advance commit rev
+    // 7. Clear processed operations & TID rename tracking, advance commit rev
     for (const p of processedPaths) {
       delete ctx.settings.operations[p];
+      if (ctx.settings.renamedRkeys) {
+        delete ctx.settings.renamedRkeys[normalizePath(p)];
+      }
     }
 
     const latestCommit = await ctx.space.getLatestCommit();

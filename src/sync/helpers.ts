@@ -152,7 +152,11 @@ export function updateCommitState(
 export function buildFileSyncedMeta(
   rkey: string,
   cid: string,
-  record: VaultFileRecord
+  record: VaultFileRecord,
+  extra?: {
+    baseContent?: string;
+    deferred?: boolean;
+  }
 ): SyncedItemMeta {
   return {
     path: normalizePath(record.path),
@@ -162,9 +166,14 @@ export function buildFileSyncedMeta(
     cid,
     contentHash: record.contentHash,
     blobCid: record.blob?.ref.$link,
+    blobSize: record.blob?.size,
     size: record.size,
     mtime: record.mtime,
-    isConfig: Boolean(record.isConfig)
+    isConfig: Boolean(record.isConfig),
+    ...(extra?.baseContent !== undefined
+      ? { baseContent: extra.baseContent }
+      : {}),
+    ...(extra?.deferred ? { deferred: true } : {})
   };
 }
 

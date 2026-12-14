@@ -25,11 +25,15 @@ import { AtprotoSpaceClient } from "./atproto/spaceClient";
 import { SyncPluginContext } from "./sync/context";
 import { ensureResolvedSpace } from "./sync/helpers";
 import {
+  materializeAllDeferred,
+  materializeReferencedAttachments
+} from "./sync/materialize";
+import {
   isConfigPath,
   recordCreate,
   recordDelete,
   recordModify,
-  recordRename,
+  recordRenameWithTid,
   shouldIgnorePath
 } from "./sync/operations";
 import {
@@ -39,6 +43,7 @@ import {
 import { pull } from "./sync/pull";
 import { push } from "./sync/push";
 import { reset } from "./sync/reset";
+import { AdaptiveSyncScheduler } from "./sync/scheduler";
 import {
   AtprotoAuthManagerInterface,
   AtprotoSpaceClientInterface,
@@ -75,6 +80,7 @@ export default class AtprotoSpaceSyncPlugin
   private statusBarEl: HTMLElement | null = null;
   private autoPushTimer: ReturnType<typeof setTimeout> | null = null;
   private activeLoopbackSession: LoopbackCallbackSession | null = null;
+  private scheduler: AdaptiveSyncScheduler | null = null;
   private readonly suppressedPaths = new Set<string>();
   private readonly debouncedSave = debounce(
     () => {
@@ -210,8 +216,21 @@ export default class AtprotoSpaceSyncPlugin
       }
     });
 
+    this.addCommand({
+      id: "materialize-deferred",
+      name: "Download all deferred attachments",
+      callback: () => {
+        void this.runAction(async () => {
+          await materializeAllDeferred(this);
+          return true;
+        }, "Download Deferred Attachments");
+      }
+    });
+
     this.app.workspace.onLayoutReady(() => {
       this.registerVaultWatchers();
+      this.registerLazyAttachmentLoader();
+      this.registerAdaptiveSyncAndFocusHooks();
 
       if (this.auth.isAuthenticated()) {
         if (this.settings.e2eeEnabled && !this.e2eeKeys) {
@@ -222,7 +241,10 @@ export default class AtprotoSpaceSyncPlugin
           .checkConnection()
           .then((connected) => {
             if (!connected) return;
-            return pull(this, { silenceNotices: true });
+            return pull(this, {
+              silenceNotices: true,
+              onChangesDetected: () => this.scheduler?.notifyActivity()
+            });
           })
           .catch((err) => {
             console.warn("[ATProto Space Sync] Quiet startup pull failed:", err);
@@ -236,12 +258,18 @@ export default class AtprotoSpaceSyncPlugin
       clearTimeout(this.autoPushTimer);
       this.autoPushTimer = null;
     }
+    this.scheduler?.stop();
+    this.scheduler = null;
     if (this.activeLoopbackSession) {
       void this.activeLoopbackSession.close().catch(() => {});
       this.activeLoopbackSession = null;
     }
     this.e2eeKeys = null;
     this.debouncedSave.cancel();
+  }
+
+  refreshScheduler(): void {
+    this.scheduler?.refreshConfig();
   }
 
   async enableOrUnlockE2ee(
@@ -375,6 +403,10 @@ export default class AtprotoSpaceSyncPlugin
     this.settings.operations =
       raw?.operations && typeof raw.operations === "object"
         ? { ...raw.operations }
+        : {};
+    this.settings.renamedRkeys =
+      raw?.renamedRkeys && typeof raw.renamedRkeys === "object"
+        ? { ...raw.renamedRkeys }
         : {};
     this.settings.syncedIndex =
       raw?.syncedIndex && typeof raw.syncedIndex === "object"
@@ -531,6 +563,7 @@ export default class AtprotoSpaceSyncPlugin
       this.updateStatusBar();
       this.debouncedSave();
       this.scheduleAutoPush();
+      this.scheduler?.notifyActivity();
     };
 
     this.registerEvent(
@@ -592,9 +625,12 @@ export default class AtprotoSpaceSyncPlugin
           );
         } else if (newIgnored) {
           recordDelete(this.settings.operations, normOld);
+          delete this.settings.renamedRkeys[normOld];
         } else {
-          recordRename(
+          recordRenameWithTid(
             this.settings.operations,
+            this.settings.renamedRkeys,
+            this.settings.syncedIndex,
             normOld,
             normNew,
             file instanceof TFile
@@ -603,6 +639,112 @@ export default class AtprotoSpaceSyncPlugin
         onLocalChange();
       })
     );
+  }
+
+  private registerLazyAttachmentLoader(): void {
+    this.registerEvent(
+      this.app.workspace.on("file-open", (file) => {
+        if (!(file instanceof TFile) || file.extension.toLowerCase() !== "md") {
+          return;
+        }
+        if (
+          !this.auth.isAuthenticated() ||
+          (this.settings.e2eeEnabled && !this.e2eeKeys)
+        ) {
+          return;
+        }
+        const hasDeferred = Object.values(this.settings.syncedIndex).some(
+          (m) => m.deferred
+        );
+        if (!hasDeferred) return;
+
+        void this.app.vault
+          .cachedRead(file)
+          .then((content) =>
+            materializeReferencedAttachments(this, file.path, content)
+          )
+          .catch((err) => {
+            console.warn(
+              "[ATProto Space Sync] Lazy attachment load failed:",
+              err
+            );
+          });
+      })
+    );
+  }
+
+  private registerAdaptiveSyncAndFocusHooks(): void {
+    this.scheduler = new AdaptiveSyncScheduler({
+      getMinDelayMs: () => Math.max(2, this.settings.pollMinSeconds || 10) * 1000,
+      getMaxDelayMs: () => Math.max(10, this.settings.pollMaxSeconds || 60) * 1000,
+      isEnabled: () => this.settings.adaptivePolling,
+      onPoll: async () => {
+        if (
+          this.syncing ||
+          !this.auth.isAuthenticated() ||
+          (this.settings.e2eeEnabled && !this.e2eeKeys)
+        ) {
+          return false;
+        }
+        let changed = false;
+        await pull(this, {
+          silenceNotices: true,
+          onChangesDetected: () => {
+            changed = true;
+          }
+        });
+        return changed || Object.keys(this.settings.operations).length > 0;
+      }
+    });
+    this.scheduler.start();
+
+    const flushOnBlur = () => {
+      if (
+        !this.settings.adaptivePolling ||
+        !this.settings.autoPush ||
+        this.syncing ||
+        !this.auth.isAuthenticated() ||
+        (this.settings.e2eeEnabled && !this.e2eeKeys) ||
+        Object.keys(this.settings.operations).length === 0
+      ) {
+        return;
+      }
+      void push(this, { skipConfirmation: true }).catch((err) => {
+        console.warn("[ATProto Space Sync] Blur flush failed:", err);
+      });
+    };
+
+    const pullOnFocus = () => {
+      if (
+        !this.settings.adaptivePolling ||
+        this.syncing ||
+        !this.auth.isAuthenticated() ||
+        (this.settings.e2eeEnabled && !this.e2eeKeys)
+      ) {
+        return;
+      }
+      this.scheduler?.notifyActivity();
+      void pull(this, {
+        silenceNotices: true,
+        onChangesDetected: () => this.scheduler?.notifyActivity()
+      }).catch((err) => {
+        console.warn("[ATProto Space Sync] Focus pull failed:", err);
+      });
+    };
+
+    if (typeof window !== "undefined") {
+      this.registerDomEvent(window, "blur", flushOnBlur);
+      this.registerDomEvent(window, "focus", pullOnFocus);
+    }
+    if (typeof document !== "undefined") {
+      this.registerDomEvent(document, "visibilitychange", () => {
+        if (document.visibilityState === "hidden") {
+          flushOnBlur();
+        } else if (document.visibilityState === "visible") {
+          pullOnFocus();
+        }
+      });
+    }
   }
 
   private async withEchoSuppression<T>(
@@ -769,6 +911,48 @@ export default class AtprotoSpaceSyncPlugin
     }
 
     return false;
+  }
+
+  async renameFile(oldPath: string, newPath: string): Promise<boolean> {
+    const normOld = normalizePath(oldPath);
+    const normNew = normalizePath(newPath);
+    if (!normOld || !normNew || normOld === normNew) return false;
+
+    const target = this.app.vault.getAbstractFileByPath(normOld);
+    if (!target) return false;
+
+    await this.ensureParentFolders(normNew);
+
+    const hadOld = Object.prototype.hasOwnProperty.call(
+      this.settings.operations,
+      normOld
+    );
+    const prevOld = this.settings.operations[normOld];
+    const hadNew = Object.prototype.hasOwnProperty.call(
+      this.settings.operations,
+      normNew
+    );
+    const prevNew = this.settings.operations[normNew];
+
+    this.suppressedPaths.add(normOld);
+    this.suppressedPaths.add(normNew);
+    try {
+      await this.app.fileManager.renameFile(target, normNew);
+      return true;
+    } finally {
+      if (hadOld && prevOld !== undefined) {
+        this.settings.operations[normOld] = prevOld;
+      } else {
+        delete this.settings.operations[normOld];
+      }
+      if (hadNew && prevNew !== undefined) {
+        this.settings.operations[normNew] = prevNew;
+      } else {
+        delete this.settings.operations[normNew];
+      }
+      this.suppressedPaths.delete(normOld);
+      this.suppressedPaths.delete(normNew);
+    }
   }
 
   async deleteFilesMinimumOperations(paths: string[]): Promise<void> {

@@ -37,6 +37,7 @@ export interface SyncPluginContext {
     mtime?: number
   ): Promise<TFile | null>;
   deleteFile(file: TAbstractFile | string): Promise<boolean>;
+  renameFile?(oldPath: string, newPath: string): Promise<boolean>;
   deleteFilesMinimumOperations(paths: string[]): Promise<void>;
   updateStatusBar(text?: string): void;
 }

@@ -89,8 +89,19 @@ export function isTextFile(path: string, bytes: Uint8Array): boolean {
   return decodeText(path, bytes) !== undefined;
 }
 
+/**
+ * Decodes small UTF-8 text files (≤ 64 KiB) for storing as `baseContent` in 3-way merges.
+ */
+export function extractInlineText(
+  path: string,
+  bytes: Uint8Array
+): string | undefined {
+  if (bytes.byteLength > INLINE_TEXT_MAX_BYTES) return undefined;
+  return decodeText(path, bytes);
+}
+
 export async function encodeFileToRecord({
-  path, bytes, mtime, isConfig = false, uploadBlob, existingMeta, e2ee
+  path, bytes, mtime, isConfig = false, uploadBlob, existingMeta, e2ee, rkey: explicitRkey
 }: {
   path: string;
   bytes: Uint8Array;
@@ -99,7 +110,8 @@ export async function encodeFileToRecord({
   uploadBlob: (data: Uint8Array, mimeType: string) => Promise<AtprotoBlobRef>;
   existingMeta?: SyncedItemMeta;
   e2ee?: VaultCryptoKeys;
-}): Promise<{ rkey: string; record: VaultFileRecord; contentHash: string; blobCid?: string }> {
+  rkey?: string;
+}): Promise<{ rkey: string; record: VaultFileRecord; contentHash: string; blobCid?: string; blobSize?: number }> {
   path = normalizeVaultPath(path);
   const contentHash = await sha256Hex(bytes);
   const mimeType = guessMimeType(path);
@@ -108,7 +120,7 @@ export async function encodeFileToRecord({
   const updatedAt = new Date().toISOString();
 
   if (e2ee) {
-    const rkey = await encryptedFilePathToRkey(e2ee, path);
+    const rkey = explicitRkey ?? (await encryptedFilePathToRkey(e2ee, path));
     const opaqueHash = await encryptedContentHash(e2ee, contentHash);
     const metaJson = utf8.encode(
       JSON.stringify({
@@ -149,16 +161,30 @@ export async function encodeFileToRecord({
       };
     }
 
-    const encryptedBlobBytes = await encryptBytes(
-      e2ee,
-      bytes,
-      `${e2ee.spaceUri}:${rkey}:blob`
-    );
-    const blob = await uploadBlob(encryptedBlobBytes, "application/octet-stream");
+    // Reuse existing encrypted blob when rkey (AAD) and contentHash are unchanged (e.g. TID rename!)
+    const canReuseEncryptedBlob =
+      existingMeta &&
+      existingMeta.rkey === rkey &&
+      existingMeta.contentHash === contentHash &&
+      existingMeta.blobCid &&
+      existingMeta.blobSize !== undefined;
+
+    const blob: AtprotoBlobRef = canReuseEncryptedBlob
+      ? {
+          $type: "blob",
+          ref: { $link: existingMeta.blobCid! },
+          mimeType: "application/octet-stream",
+          size: existingMeta.blobSize!
+        }
+      : await uploadBlob(
+          await encryptBytes(e2ee, bytes, `${e2ee.spaceUri}:${rkey}:blob`),
+          "application/octet-stream"
+        );
     return {
       rkey,
       contentHash,
       blobCid: blob.ref.$link,
+      blobSize: blob.size,
       record: {
         $type: FILE_COLLECTION_NSID,
         path: "",
@@ -173,7 +199,7 @@ export async function encodeFileToRecord({
     };
   }
 
-  const rkey = await filePathToRkey(path);
+  const rkey = explicitRkey ?? (await filePathToRkey(path));
   const common = {
     $type: FILE_COLLECTION_NSID, path, mimeType, contentHash, size,
     mtime: truncMtime, isConfig, updatedAt
@@ -183,9 +209,9 @@ export async function encodeFileToRecord({
     return { rkey, contentHash, record: { ...common, encoding: "utf-8", text } };
   }
   const blob: AtprotoBlobRef = existingMeta?.contentHash === contentHash && existingMeta.blobCid
-    ? { $type: "blob", ref: { $link: existingMeta.blobCid }, mimeType, size }
+    ? { $type: "blob", ref: { $link: existingMeta.blobCid }, mimeType, size: existingMeta.blobSize ?? size }
     : await uploadBlob(bytes, mimeType);
-  return { rkey, contentHash, blobCid: blob.ref.$link, record: { ...common, encoding: "blob", blob } };
+  return { rkey, contentHash, blobCid: blob.ref.$link, blobSize: blob.size, record: { ...common, encoding: "blob", blob } };
 }
 
 export function isEncryptedFileRecord(record: VaultFileRecord): boolean {
@@ -292,16 +318,17 @@ export function buildFolderRecord(path: string, isConfig = false): VaultFolderRe
 export async function encodeFolderToRecord(
   path: string,
   isConfig = false,
-  e2ee?: VaultCryptoKeys
+  e2ee?: VaultCryptoKeys,
+  explicitRkey?: string
 ): Promise<{ rkey: string; record: VaultFolderRecord }> {
   const normPath = normalizeVaultPath(path);
   if (!e2ee) {
     return {
-      rkey: await folderPathToRkey(normPath),
+      rkey: explicitRkey ?? (await folderPathToRkey(normPath)),
       record: buildFolderRecord(normPath, isConfig)
     };
   }
-  const rkey = await encryptedFolderPathToRkey(e2ee, normPath);
+  const rkey = explicitRkey ?? (await encryptedFolderPathToRkey(e2ee, normPath));
   const encryptedMeta = await encryptEnvelopeB64(
     e2ee,
     utf8.encode(JSON.stringify({ path: normPath, isConfig })),

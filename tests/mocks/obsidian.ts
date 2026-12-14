@@ -311,6 +311,7 @@ export class Plugin {
   }
   addCommand(_cmd: unknown) {}
   registerEvent(_ref: unknown) {}
+  registerDomEvent(_el: unknown, _type: string, _cb: (...args: unknown[]) => unknown) {}
   registerObsidianProtocolHandler(_action: string, _handler: (params: Record<string, string>) => unknown) {}
 }
 

@@ -6,6 +6,7 @@ import {
 } from "../atproto/loopbackServer";
 import { buildSpaceUri, sanitizeSpaceKey } from "../atproto/recordCodec";
 import { SyncPluginContext } from "../sync/context";
+import { materializeAllDeferred } from "../sync/materialize";
 import {
   migrateSpaceToEncrypted,
   migrateSpaceToPlaintext
@@ -24,6 +25,7 @@ import { ConfirmE2eeMigrationModal, OAuthCallbackModal } from "./modals";
 export interface SyncPluginWithCommands extends SyncPluginContext {
   runFullSync(): Promise<void>;
   scheduleAutoPush(): void;
+  refreshScheduler(): void;
   startDesktopLoopbackOAuth(
     handleOrDid: string,
     onSignedIn?: () => void
@@ -667,8 +669,74 @@ export class AtprotoSpaceSyncSettingTab extends PluginSettingTab {
       );
 
     new Setting(containerEl)
+      .setName("Adaptive background polling & focus/blur sync")
+      .setDesc(
+        "Polls starting at 10s (backing off to 60s when idle), pulls when focusing Obsidian, and flushes pending edits on blur when auto-push is enabled."
+      )
+      .addToggle((toggle) =>
+        toggle.setValue(settings.adaptivePolling).onChange(async (val) => {
+          settings.adaptivePolling = val;
+          await this.plugin.saveSettings();
+          this.plugin.refreshScheduler();
+        })
+      );
+
+    new Setting(containerEl)
+      .setName("Observed deletes only (deletion safety)")
+      .setDesc(
+        "Only propagate deletions observed live in Obsidian. Files merely missing during a scan are restored instead of deleted from your Space."
+      )
+      .addToggle((toggle) =>
+        toggle.setValue(settings.observedDeletesOnly).onChange(async (val) => {
+          settings.observedDeletesOnly = val;
+          await this.plugin.saveSettings();
+        })
+      );
+
+    new Setting(containerEl)
+      .setName("Lazy-load large attachments")
+      .setDesc(
+        "Defer downloading large remote attachments during sync and fetch them automatically when you open a note that embeds or links to them."
+      )
+      .addToggle((toggle) =>
+        toggle
+          .setValue(settings.lazyAttachmentsEnabled)
+          .onChange(async (val) => {
+            settings.lazyAttachmentsEnabled = val;
+            await this.plugin.saveSettings();
+            this.display();
+          })
+      );
+
+    if (settings.lazyAttachmentsEnabled) {
+      const currentMb = Math.max(
+        1,
+        Math.round(settings.lazyAttachmentThresholdBytes / (1024 * 1024))
+      );
+      new Setting(containerEl)
+        .setName("Lazy attachment size threshold (MB)")
+        .setDesc("Remote attachments larger than this size are deferred until opened.")
+        .addText((text) =>
+          text
+            .setPlaceholder("5")
+            .setValue(String(currentMb))
+            .onChange(async (val) => {
+              const parsed = Number.parseFloat(val);
+              if (!Number.isNaN(parsed) && parsed >= 0.5) {
+                settings.lazyAttachmentThresholdBytes = Math.round(
+                  parsed * 1024 * 1024
+                );
+                await this.plugin.saveSettings();
+              }
+            })
+        );
+    }
+
+    new Setting(containerEl)
       .setName("Conflict resolution")
-      .setDesc("How to handle files edited both locally and remotely.")
+      .setDesc(
+        "Non-overlapping text edits are automatically 3-way merged first. This fallback applies only to overlapping edits or binary files."
+      )
       .addDropdown((dd) =>
         dd
           .addOption("keep-both", "Keep both (conflict copy)")
@@ -708,14 +776,40 @@ export class AtprotoSpaceSyncSettingTab extends PluginSettingTab {
       : "Never";
     const pendingCount = Object.keys(settings.operations).length;
     const trackedCount = Object.keys(settings.syncedIndex).length;
+    const deferredCount = Object.values(settings.syncedIndex).filter(
+      (m) => m.deferred
+    ).length;
 
     const statsEl = containerEl.createDiv({ cls: "atproto-status-summary" });
     statsEl.createEl("div", {
       text: `Last synced: ${lastSyncedText}`
     });
     statsEl.createEl("div", {
-      text: `Repo revision: ${settings.lastRepoRev || "(none)"} • Tracked items: ${trackedCount} • Pending local ops: ${pendingCount}`
+      text: `Repo revision: ${settings.lastRepoRev || "(none)"} • Tracked items: ${trackedCount} • Pending local ops: ${pendingCount}${deferredCount > 0 ? ` • Deferred attachments: ${deferredCount}` : ""}`
     });
+
+    if (deferredCount > 0) {
+      new Setting(containerEl)
+        .setName("Deferred attachments")
+        .setDesc(
+          `${deferredCount} large attachment(s) are deferred and will download when opened, or you can fetch them all now.`
+        )
+        .addButton((btn) =>
+          btn.setButtonText("Download All Deferred").onClick(async () => {
+            btn.setDisabled(true);
+            try {
+              await materializeAllDeferred(this.plugin);
+              this.display();
+            } catch (err) {
+              new Notice(
+                `Download failed: ${err instanceof Error ? err.message : String(err)}`
+              );
+            } finally {
+              btn.setDisabled(false);
+            }
+          })
+        );
+    }
 
     new Setting(containerEl)
       .setName("Manual sync actions")

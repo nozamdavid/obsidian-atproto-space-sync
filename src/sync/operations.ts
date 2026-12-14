@@ -1,4 +1,5 @@
 import { TFolder, Vault, normalizePath } from "obsidian";
+import { isTid } from "../atproto/tid";
 import { LocalOperationType, SyncedItemMeta } from "../types";
 
 export const BLACKLISTED_CONFIG_FILES = [
@@ -244,6 +245,61 @@ export function recordRename(
   recordCreate(ops, normNew, isFile);
 }
 
+/**
+ * TID-aware rename recorder: if the renamed item has a permanent TID identity in
+ * `syncedIndex` (or `renamedRkeys`), tracks the rename as a single in-place update
+ * (`renamedRkeys[newPath] = rkey` + `ops[newPath] = "modify"`) rather than delete+create.
+ */
+export function recordRenameWithTid(
+  ops: Record<string, LocalOperationType>,
+  renamedRkeys: Record<string, string>,
+  syncedIndex: Record<string, SyncedItemMeta>,
+  oldPath: string,
+  newPath: string,
+  isFile: boolean
+): boolean {
+  const normOld = cleanPath(oldPath);
+  const normNew = cleanPath(newPath);
+  if (!normOld || !normNew || normOld === normNew) {
+    return false;
+  }
+
+  const pendingTid = renamedRkeys[normOld];
+  const syncedMeta = pendingTid
+    ? syncedIndex[pendingTid]
+    : findSyncedByPath(syncedIndex, normOld);
+
+  const tid =
+    pendingTid && isTid(pendingTid)
+      ? pendingTid
+      : syncedMeta && isTid(syncedMeta.rkey)
+        ? syncedMeta.rkey
+        : undefined;
+
+  if (!tid) {
+    recordRename(ops, normOld, normNew, isFile);
+    return false;
+  }
+
+  delete renamedRkeys[normOld];
+  delete ops[normOld];
+
+  // If renamed back to its original synced path, drop rename override (keep modify if file)
+  if (syncedMeta && cleanPath(syncedMeta.path) === normNew) {
+    delete renamedRkeys[normNew];
+    if (isFile) {
+      ops[normNew] = "modify";
+    } else {
+      delete ops[normNew];
+    }
+    return true;
+  }
+
+  renamedRkeys[normNew] = tid;
+  ops[normNew] = "modify";
+  return true;
+}
+
 export type LocalPathInput =
   | Map<string, "file" | "folder">
   | Record<string, "file" | "folder">
@@ -282,6 +338,16 @@ function normalizeLocalPaths(localPaths: LocalPathInput): Map<string, "file" | "
   return map;
 }
 
+export interface ReconcileOfflineOptions {
+  /**
+   * When true, files missing from disk on scan are NOT marked for remote deletion;
+   * only live observed Obsidian delete events propagate deletes.
+   */
+  observedDeletesOnly?: boolean;
+  /** In-place TID renames (`newPath -> rkey`) whose old paths should not be treated as deletes. */
+  renamedRkeys?: Record<string, string>;
+}
+
 /**
  * Detects files/folders added or deleted while Obsidian was closed and normalizes stale ops.
  * Paths inside `configDir` (typically `.obsidian`) are skipped here because Obsidian's
@@ -291,23 +357,35 @@ export function reconcileOfflineChanges(
   ops: Record<string, LocalOperationType>,
   syncedIndex: Record<string, SyncedItemMeta>,
   localPaths: LocalPathInput,
-  configDir = ".obsidian"
+  configDir = ".obsidian",
+  options?: ReconcileOfflineOptions
 ): void {
   const localMap = normalizeLocalPaths(localPaths);
+  const observedDeletesOnly = Boolean(options?.observedDeletesOnly);
+  const renamedRkeys = options?.renamedRkeys ?? {};
+  const renamedRkeySet = new Set(Object.values(renamedRkeys));
+
   const syncedByPath = new Map<string, SyncedItemMeta>();
   for (const meta of Object.values(syncedIndex)) {
     syncedByPath.set(cleanPath(meta.path), meta);
   }
 
-  // 1. Detect files/folders removed offline
-  for (const meta of syncedByPath.values()) {
-    const normPath = cleanPath(meta.path);
-    if (meta.isConfig || isConfigPath(normPath, configDir)) {
-      continue;
-    }
-    if (!localMap.has(normPath)) {
-      if (ops[normPath] !== "delete") {
-        recordDelete(ops, normPath);
+  // 1. Detect files/folders removed offline (skipped for deferred attachments, TID renames, or observedDeletesOnly)
+  if (!observedDeletesOnly) {
+    for (const meta of syncedByPath.values()) {
+      const normPath = cleanPath(meta.path);
+      if (
+        meta.isConfig ||
+        meta.deferred ||
+        renamedRkeySet.has(meta.rkey) ||
+        isConfigPath(normPath, configDir)
+      ) {
+        continue;
+      }
+      if (!localMap.has(normPath)) {
+        if (ops[normPath] !== "delete") {
+          recordDelete(ops, normPath);
+        }
       }
     }
   }
@@ -317,7 +395,8 @@ export function reconcileOfflineChanges(
     if (isConfigPath(normPath, configDir)) {
       continue;
     }
-    if (!syncedByPath.has(normPath)) {
+    const isPendingRename = Boolean(renamedRkeys[normPath]);
+    if (!syncedByPath.has(normPath) && !isPendingRename) {
       if (ops[normPath] !== "create") {
         recordCreate(ops, normPath, kind === "file");
       }
@@ -334,13 +413,14 @@ export function reconcileOfflineChanges(
     const localKind = localMap.get(normPath);
     const existsLocally = localKind !== undefined;
     const syncedMeta = syncedByPath.get(normPath);
-    const isSynced = syncedMeta !== undefined;
+    const isPendingRename = Boolean(renamedRkeys[normPath]);
+    const isSynced = syncedMeta !== undefined || isPendingRename;
 
     if (op === "create") {
       if (!existsLocally) {
         delete ops[rawPath];
       } else if (isSynced) {
-        if (localKind === "folder") {
+        if (localKind === "folder" && !isPendingRename) {
           delete ops[rawPath];
         } else {
           ops[rawPath] = "modify";
@@ -348,7 +428,7 @@ export function reconcileOfflineChanges(
       }
     } else if (op === "modify") {
       if (!existsLocally) {
-        if (isSynced) {
+        if (isSynced && !observedDeletesOnly) {
           ops[rawPath] = "delete";
         } else {
           delete ops[rawPath];
@@ -367,7 +447,7 @@ export function reconcileOfflineChanges(
         } else {
           ops[rawPath] = "create";
         }
-      } else if (!isSynced) {
+      } else if (!isSynced || syncedMeta?.deferred) {
         delete ops[rawPath];
       }
     }

@@ -3,6 +3,7 @@ import {
   decodeFileRecordMeta,
   decodeFolderRecordMeta,
   decodeRecordToBytes,
+  extractInlineText,
   sha256Hex
 } from "../atproto/recordCodec";
 import {
@@ -29,6 +30,7 @@ import {
   resolveActiveE2eeKeys,
   updateCommitState
 } from "./helpers";
+import { merge3 } from "./merge";
 import {
   batchAsync,
   buildConflictCopyPath,
@@ -77,7 +79,11 @@ function hasPendingChildWork(
 
 export async function pull(
   ctx: SyncPluginContext,
-  options?: { silenceNotices?: boolean; forceFullSync?: boolean }
+  options?: {
+    silenceNotices?: boolean;
+    forceFullSync?: boolean;
+    onChangesDetected?: () => void;
+  }
 ): Promise<boolean> {
   if (!ctx.auth.isAuthenticated()) {
     if (!options?.silenceNotices) {
@@ -109,7 +115,11 @@ export async function pull(
       ctx.settings.operations,
       ctx.settings.syncedIndex,
       localPaths,
-      ctx.app.vault.configDir
+      ctx.app.vault.configDir,
+      {
+        observedDeletesOnly: ctx.settings.observedDeletesOnly,
+        renamedRkeys: ctx.settings.renamedRkeys
+      }
     );
 
     const configDir = ctx.app.vault.configDir;
@@ -203,7 +213,7 @@ export async function pull(
           }
           const existing = ctx.settings.syncedIndex[op.rkey];
           const existsLocal = await existsLocally(ctx, normPath);
-          if (existing && existing.cid === cid && existsLocal) {
+          if (existing && existing.cid === cid && (existsLocal || existing.deferred)) {
             continue;
           }
           remoteFileUpserts.push({
@@ -289,7 +299,9 @@ export async function pull(
           if (
             existing &&
             existing.cid === cid &&
-            (existsLocal || (!options?.forceFullSync && isPendingLocalDelete))
+            (existsLocal ||
+              existing.deferred ||
+              (!options?.forceFullSync && isPendingLocalDelete))
           ) {
             continue;
           }
@@ -369,25 +381,71 @@ export async function pull(
     const totalFiles = remoteFileUpserts.length;
     let completedFiles = 0;
 
+    if (
+      remoteDeletes.length > 0 ||
+      remoteFolderUpserts.length > 0 ||
+      remoteFileUpserts.length > 0
+    ) {
+      options?.onChangesDetected?.();
+    }
+
     await batchAsync(
       remoteFileUpserts.map(({ rkey, cid, record }) => async () => {
         const normPath = normalizePath(record.path);
+        const prevMeta = ctx.settings.syncedIndex[rkey];
+
+        // Handle remote TID rename: same permanent rkey moved from prevMeta.path -> normPath
+        if (prevMeta && normalizePath(prevMeta.path) !== normPath) {
+          const oldPath = normalizePath(prevMeta.path);
+          const oldExists = await existsLocally(ctx, oldPath);
+          const newExists = await existsLocally(ctx, normPath);
+          const oldOp = ctx.settings.operations[oldPath];
+          if (oldExists && !newExists && !oldOp) {
+            if (ctx.renameFile) {
+              await ctx.renameFile(oldPath, normPath);
+            } else {
+              const oldData = await readLocalFileBytes(ctx, oldPath);
+              if (oldData) {
+                await ctx.upsertFile(normPath, oldData.bytes.buffer.slice(oldData.bytes.byteOffset, oldData.bytes.byteOffset + oldData.bytes.byteLength) as ArrayBuffer, oldData.mtime);
+                await ctx.deleteFile(oldPath);
+              }
+            }
+            delete ctx.settings.operations[oldPath];
+          }
+        }
+
         const localData = await readLocalFileBytes(ctx, normPath);
         const localOp = ctx.settings.operations[normPath];
+
+        const isLargeRemoteBlob =
+          ctx.settings.lazyAttachmentsEnabled &&
+          (record.encoding === "blob" || record.encoding === "e2ee-blob") &&
+          record.size > ctx.settings.lazyAttachmentThresholdBytes;
 
         if (!localData) {
           // File does not exist locally
           if (localOp === "delete" && ctx.settings.conflictStrategy === "keep-local") {
             // Keep local deletion pending; update syncedIndex cid so next push can delete
-            ctx.settings.syncedIndex[rkey] = buildFileSyncedMeta(rkey, cid, record);
+            ctx.settings.syncedIndex[rkey] = buildFileSyncedMeta(rkey, cid, record, {
+              baseContent: prevMeta?.baseContent
+            });
+          } else if (isLargeRemoteBlob && localOp !== "delete") {
+            // Defer downloading large remote attachment until a note referencing it is opened
+            ctx.settings.syncedIndex[rkey] = buildFileSyncedMeta(rkey, cid, record, {
+              deferred: true
+            });
+            delete ctx.settings.operations[normPath];
           } else {
             const remoteBytes = await decodeRecordToBytes(
               record,
               (blobCid) => ctx.space.getBlob(blobCid),
               { rkey, e2ee }
             );
+            const remoteU8 = new Uint8Array(remoteBytes);
             await ctx.upsertFile(normPath, remoteBytes, record.mtime);
-            ctx.settings.syncedIndex[rkey] = buildFileSyncedMeta(rkey, cid, record);
+            ctx.settings.syncedIndex[rkey] = buildFileSyncedMeta(rkey, cid, record, {
+              baseContent: extractInlineText(normPath, remoteU8)
+            });
             delete ctx.settings.operations[normPath];
           }
         } else {
@@ -395,7 +453,9 @@ export async function pull(
 
           if (localHash === record.contentHash) {
             // Identical content already on disk; no write needed
-            ctx.settings.syncedIndex[rkey] = buildFileSyncedMeta(rkey, cid, record);
+            ctx.settings.syncedIndex[rkey] = buildFileSyncedMeta(rkey, cid, record, {
+              baseContent: extractInlineText(normPath, localData.bytes)
+            });
             if (localOp === "create" || localOp === "modify") {
               delete ctx.settings.operations[normPath];
             }
@@ -406,20 +466,61 @@ export async function pull(
               (blobCid) => ctx.space.getBlob(blobCid),
               { rkey, e2ee }
             );
+            const remoteU8 = new Uint8Array(remoteBytes);
             await ctx.upsertFile(normPath, remoteBytes, record.mtime);
-            ctx.settings.syncedIndex[rkey] = buildFileSyncedMeta(rkey, cid, record);
+            ctx.settings.syncedIndex[rkey] = buildFileSyncedMeta(rkey, cid, record, {
+              baseContent: extractInlineText(normPath, remoteU8)
+            });
           } else {
-            // Conflict: local file modified/created AND remote differs
+            // Both local and remote differ: try clean 3-way line merge against baseContent first
             const remoteBytes = await decodeRecordToBytes(
               record,
               (blobCid) => ctx.space.getBlob(blobCid),
               { rkey, e2ee }
             );
+            const remoteU8 = new Uint8Array(remoteBytes);
+            const localText = extractInlineText(normPath, localData.bytes);
+            const remoteText = extractInlineText(normPath, remoteU8);
+
+            if (
+              prevMeta?.baseContent !== undefined &&
+              localText !== undefined &&
+              remoteText !== undefined
+            ) {
+              const merged = merge3(prevMeta.baseContent, localText, remoteText);
+              if (merged.clean) {
+                const mergedMtime = Math.max(localData.mtime, record.mtime);
+                await ctx.upsertFile(normPath, merged.content, mergedMtime);
+                ctx.settings.syncedIndex[rkey] = buildFileSyncedMeta(
+                  rkey,
+                  cid,
+                  record,
+                  { baseContent: remoteText }
+                );
+                if (merged.content === remoteText) {
+                  delete ctx.settings.operations[normPath];
+                } else {
+                  ctx.settings.operations[normPath] = "modify";
+                }
+                completedFiles += 1;
+                syncNotice?.setMessage(
+                  getSyncMessage(40, 95, completedFiles, totalFiles)
+                );
+                return;
+              }
+            }
+
+            // Overlapping or binary conflict: fall back to configured conflict strategy
             const strategy = ctx.settings.conflictStrategy;
 
             if (strategy === "keep-local") {
               ctx.settings.operations[normPath] = "modify";
-              ctx.settings.syncedIndex[rkey] = buildFileSyncedMeta(rkey, cid, record);
+              ctx.settings.syncedIndex[rkey] = buildFileSyncedMeta(
+                rkey,
+                cid,
+                record,
+                { baseContent: remoteText }
+              );
               appendConflict(ctx, {
                 path: normPath,
                 strategy,
@@ -430,7 +531,12 @@ export async function pull(
             } else if (strategy === "keep-remote") {
               await ctx.upsertFile(normPath, remoteBytes, record.mtime);
               delete ctx.settings.operations[normPath];
-              ctx.settings.syncedIndex[rkey] = buildFileSyncedMeta(rkey, cid, record);
+              ctx.settings.syncedIndex[rkey] = buildFileSyncedMeta(
+                rkey,
+                cid,
+                record,
+                { baseContent: remoteText }
+              );
               appendConflict(ctx, {
                 path: normPath,
                 strategy,
@@ -444,7 +550,12 @@ export async function pull(
               await ctx.upsertFile(conflictCopyPath, remoteBytes, record.mtime);
               ctx.settings.operations[conflictCopyPath] = "create";
               ctx.settings.operations[normPath] = "modify";
-              ctx.settings.syncedIndex[rkey] = buildFileSyncedMeta(rkey, cid, record);
+              ctx.settings.syncedIndex[rkey] = buildFileSyncedMeta(
+                rkey,
+                cid,
+                record,
+                { baseContent: remoteText }
+              );
               appendConflict(ctx, {
                 path: normPath,
                 conflictCopyPath,
