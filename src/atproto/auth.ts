@@ -1,7 +1,8 @@
 import {
-  AtprotoError, SPACE_TYPE_NSID, type AtprotoAuthManagerInterface, type DpopKeyPairJwk,
+  AtprotoError, DEFAULT_OAUTH_REDIRECT_URI, SPACE_TYPE_NSID, type AtprotoAuthManagerInterface, type DpopKeyPairJwk,
   type OAuthSession, type PdsSession, type PendingOAuthState, type PluginSettings
 } from "../types";
+import { isLoopbackClientId } from "./loopbackServer";
 import {
   base64UrlDecode, createDpopProof, generateDpopKeyPair, generatePkcePair, generateRandomState
 } from "./dpop";
@@ -360,9 +361,12 @@ export class AtprotoAuthManager implements AtprotoAuthManagerInterface {
 
   logout(): void {
     this.parNonce = undefined;
-    Object.assign(this.getSettings(), {
+    const settings = this.getSettings();
+    const clearLoopback = isLoopbackClientId(settings.oauthClientId ?? "");
+    Object.assign(settings, {
       did: "", handle: "", spaceUri: "", pendingOAuth: undefined,
-      oauthSession: undefined, pdsSession: undefined, dpopKeyPair: undefined
+      oauthSession: undefined, pdsSession: undefined, dpopKeyPair: undefined,
+      ...(clearLoopback ? { oauthClientId: "", oauthRedirectUri: DEFAULT_OAUTH_REDIRECT_URI } : {})
     });
   }
 }

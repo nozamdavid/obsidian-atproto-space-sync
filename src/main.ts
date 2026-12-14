@@ -8,6 +8,11 @@ import {
   normalizePath
 } from "obsidian";
 import { AtprotoAuthManager } from "./atproto/auth";
+import {
+  LoopbackCallbackSession,
+  buildLoopbackClientId,
+  startLoopbackCallbackServer
+} from "./atproto/loopbackServer";
 import { sanitizeSpaceKey } from "./atproto/recordCodec";
 import { AtprotoSpaceClient } from "./atproto/spaceClient";
 import { SyncPluginContext } from "./sync/context";
@@ -52,6 +57,7 @@ export default class AtprotoSpaceSyncPlugin
   private ribbonIconEl: HTMLElement | null = null;
   private statusBarEl: HTMLElement | null = null;
   private autoPushTimer: ReturnType<typeof setTimeout> | null = null;
+  private activeLoopbackSession: LoopbackCallbackSession | null = null;
   private readonly suppressedPaths = new Set<string>();
   private readonly debouncedSave = debounce(
     () => {
@@ -170,7 +176,65 @@ export default class AtprotoSpaceSyncPlugin
       clearTimeout(this.autoPushTimer);
       this.autoPushTimer = null;
     }
+    if (this.activeLoopbackSession) {
+      void this.activeLoopbackSession.close().catch(() => {});
+      this.activeLoopbackSession = null;
+    }
     this.debouncedSave.cancel();
+  }
+
+  async startDesktopLoopbackOAuth(
+    handleOrDid: string,
+    onSignedIn?: () => void
+  ): Promise<{ authorizeUrl: string; redirectUri: string }> {
+    if (this.activeLoopbackSession) {
+      await this.activeLoopbackSession.close().catch(() => {});
+      this.activeLoopbackSession = null;
+    }
+
+    const session = await startLoopbackCallbackServer();
+    this.activeLoopbackSession = session;
+
+    try {
+      const scope = this.auth.buildSpaceScope(this.settings.spaceType);
+      const clientId = buildLoopbackClientId(session.redirectUri, scope);
+      const { authorizeUrl } = await this.auth.startOAuthFlow({
+        handleOrDid,
+        clientId,
+        redirectUri: session.redirectUri,
+        spaceType: this.settings.spaceType
+      });
+      await this.saveSettings();
+
+      void session
+        .waitForCallback()
+        .then(async ({ code, state, iss }) => {
+          await this.auth.completeOAuthCallback({ code, state, iss });
+          await this.saveSettings();
+          this.updateStatusBar();
+          new Notice("Signed in to ATProto successfully.");
+          onSignedIn?.();
+        })
+        .catch((err) => {
+          const msg = err instanceof Error ? err.message : String(err);
+          if (!msg.includes("loopback listener closed")) {
+            new Notice(`ATProto OAuth sign-in failed: ${msg}`);
+          }
+        })
+        .finally(() => {
+          if (this.activeLoopbackSession === session) {
+            this.activeLoopbackSession = null;
+          }
+        });
+
+      return { authorizeUrl, redirectUri: session.redirectUri };
+    } catch (err) {
+      await session.close().catch(() => {});
+      if (this.activeLoopbackSession === session) {
+        this.activeLoopbackSession = null;
+      }
+      throw err;
+    }
   }
 
   async loadSettings(): Promise<void> {

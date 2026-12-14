@@ -314,6 +314,15 @@ export class Plugin {
   registerObsidianProtocolHandler(_action: string, _handler: (params: Record<string, string>) => unknown) {}
 }
 
+export const Platform = {
+  isDesktop: true,
+  isMobile: false,
+  isDesktopApp: true,
+  isMobileApp: false,
+  isIosApp: false,
+  isAndroidApp: false
+};
+
 export function setIcon(_el: unknown, _iconId: string) {}
 
 export function debounce<T extends (...args: never[]) => unknown>(
