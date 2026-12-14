@@ -1,0 +1,34 @@
+{
+  "lexicon": 1,
+  "id": "app.obsidianspace.folder",
+  "defs": {
+    "main": {
+      "type": "record",
+      "description": "A folder tracked inside an Obsidian Vault AT Protocol Space.",
+      "key": "any",
+      "record": {
+        "type": "object",
+        "required": [
+          "path",
+          "updatedAt"
+        ],
+        "properties": {
+          "path": {
+            "type": "string",
+            "maxLength": 4096,
+            "description": "Normalized vault-relative folder path using forward slashes."
+          },
+          "isConfig": {
+            "type": "boolean",
+            "default": false,
+            "description": "True when this folder lives inside the Obsidian config directory (.obsidian)."
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "datetime"
+          }
+        }
+      }
+    }
+  }
+}

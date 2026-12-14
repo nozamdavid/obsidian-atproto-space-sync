@@ -1,0 +1,16 @@
+{
+  "lexicon": 1,
+  "id": "app.obsidianspace.vault",
+  "defs": {
+    "main": {
+      "type": "space",
+      "description": "A private AT Protocol Space storing an Obsidian vault's files and folders.",
+      "key": "any",
+      "title": "Obsidian Vault",
+      "collections": [
+        "app.obsidianspace.file",
+        "app.obsidianspace.folder"
+      ]
+    }
+  }
+}

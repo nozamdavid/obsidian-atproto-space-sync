@@ -1,0 +1,70 @@
+{
+  "lexicon": 1,
+  "id": "app.obsidianspace.file",
+  "defs": {
+    "main": {
+      "type": "record",
+      "description": "A file stored inside an Obsidian Vault AT Protocol Space.",
+      "key": "any",
+      "record": {
+        "type": "object",
+        "required": [
+          "path",
+          "encoding",
+          "contentHash",
+          "size",
+          "mtime",
+          "updatedAt"
+        ],
+        "properties": {
+          "path": {
+            "type": "string",
+            "maxLength": 4096,
+            "description": "Normalized vault-relative file path using forward slashes."
+          },
+          "encoding": {
+            "type": "string",
+            "knownValues": ["utf-8", "blob"],
+            "description": "Whether file content is stored inline as UTF-8 text or referenced via an ATProto blob."
+          },
+          "text": {
+            "type": "string",
+            "description": "UTF-8 file contents when encoding is 'utf-8'."
+          },
+          "blob": {
+            "type": "blob",
+            "accept": ["*/*"],
+            "description": "Blob reference when encoding is 'blob'."
+          },
+          "mimeType": {
+            "type": "string",
+            "description": "Detected MIME type for the file."
+          },
+          "contentHash": {
+            "type": "string",
+            "description": "Lowercase hex SHA-256 hash of the raw file bytes."
+          },
+          "size": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Size of the raw file in bytes."
+          },
+          "mtime": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Last modification timestamp in milliseconds since Unix epoch."
+          },
+          "isConfig": {
+            "type": "boolean",
+            "default": false,
+            "description": "True when this file lives inside the Obsidian config directory (.obsidian)."
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "datetime"
+          }
+        }
+      }
+    }
+  }
+}

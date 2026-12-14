@@ -1,0 +1,9 @@
+{
+  "id": "atproto-space-sync",
+  "name": "ATProto Space Sync",
+  "version": "0.1.0",
+  "minAppVersion": "1.6.0",
+  "description": "Sync your Obsidian vault privately to an AT Protocol Space on your PDS (works on desktop and mobile).",
+  "author": "ATProto Space Sync Contributors",
+  "isDesktopOnly": false
+}
