@@ -1,9 +1,9 @@
 {
-  "client_id": "https://sites.wisp.place/noz.am/atproto-space-sync/oauth/client-metadata.json",
+  "client_id": "https://atproto-sync-obsidian.wisp.place/oauth/client-metadata.json",
   "client_name": "ATProto Space Sync for Obsidian",
-  "client_uri": "https://sites.wisp.place/noz.am/atproto-space-sync",
+  "client_uri": "https://atproto-sync-obsidian.wisp.place",
   "redirect_uris": [
-    "https://sites.wisp.place/noz.am/atproto-space-sync/oauth/callback.html"
+    "https://atproto-sync-obsidian.wisp.place/oauth/callback.html"
   ],
   "scope": "atproto space:app.obsidianspace.vault?skey=*&collection=app.obsidianspace.file&collection=app.obsidianspace.folder&collection=app.obsidianspace.meta&action=read_self&action=create&action=update&action=delete&manage=create&manage=update blob:*/*",
   "grant_types": [

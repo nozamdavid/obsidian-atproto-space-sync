@@ -18,7 +18,7 @@ oauth-site/
     └── callback.html
 ```
 
-Deploy it with [`wispctl`](https://wisp.place) (served at `https://sites.wisp.place/noz.am/atproto-space-sync`):
+Deploy it with [`wispctl`](https://wisp.place) (served at `https://atproto-sync-obsidian.wisp.place`):
 
 ```bash
 npm install -g wispctl@latest
@@ -28,8 +28,8 @@ wispctl deploy noz.am --path ./oauth-site --site atproto-space-sync
 Verify both endpoints return HTTP 200 over HTTPS:
 
 ```bash
-curl -sI https://sites.wisp.place/noz.am/atproto-space-sync/oauth/client-metadata.json
-curl -sI https://sites.wisp.place/noz.am/atproto-space-sync/oauth/callback.html
+curl -sI https://atproto-sync-obsidian.wisp.place/oauth/client-metadata.json
+curl -sI https://atproto-sync-obsidian.wisp.place/oauth/callback.html
 ```
 
 > **Using a different handle, site name, or custom domain?**
@@ -63,7 +63,7 @@ git push origin 0.1.0
 2. Enter your ATProto handle (e.g. `noz.am` or `alice.bsky.social`).
 3. Leave **OAuth client ID** blank:
    - **Desktop**: automatically starts a temporary `127.0.0.1` loopback server and completes OAuth in the background.
-   - **iOS / Android**: automatically uses `https://sites.wisp.place/noz.am/atproto-space-sync/oauth/client-metadata.json`, opens Safari/Chrome to authorize, and bounces back into Obsidian via `obsidian://atproto-space-sync`.
+   - **iOS / Android**: automatically uses `https://atproto-sync-obsidian.wisp.place/oauth/client-metadata.json`, opens Safari/Chrome to authorize, and bounces back into Obsidian via `obsidian://atproto-space-sync`.
    - If your mobile browser does not redirect back automatically, tap **Copy callback URL** on the callback page, return to Obsidian, and tap **Complete OAuth manually**.
 4. Tap **Create / verify Space**, then run **Sync (Pull & Push) with ATProto Space** from the command palette or ribbon icon.
 5. *(Optional)* Enable **End-to-end encryption** in Settings and enter the same passphrase on each device.

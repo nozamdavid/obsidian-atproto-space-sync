@@ -276,9 +276,9 @@ export interface PluginSettings {
 }
 
 export const DEFAULT_HOSTED_OAUTH_CLIENT_ID =
-  "https://sites.wisp.place/noz.am/atproto-space-sync/oauth/client-metadata.json";
+  "https://atproto-sync-obsidian.wisp.place/oauth/client-metadata.json";
 export const DEFAULT_HOSTED_OAUTH_REDIRECT_URI =
-  "https://sites.wisp.place/noz.am/atproto-space-sync/oauth/callback.html";
+  "https://atproto-sync-obsidian.wisp.place/oauth/callback.html";
 export const DEFAULT_OAUTH_REDIRECT_URI = DEFAULT_HOSTED_OAUTH_REDIRECT_URI;
 
 export const DEFAULT_SETTINGS: PluginSettings = {
