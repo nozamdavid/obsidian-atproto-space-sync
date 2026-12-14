@@ -1,12 +1,19 @@
 import { App, Modal, Notice, Setting } from "obsidian";
+import { isLoopbackServerSupported } from "../atproto/loopbackServer";
 import {
   decodeFileRecordMeta,
-  decodeRecordToBytes
+  decodeRecordToBytes,
+  sanitizeSpaceKey
 } from "../atproto/recordCodec";
 import { SyncPluginContext } from "../sync/context";
 import { resolveActiveE2eeKeys } from "../sync/helpers";
 import { findSyncedByPath } from "../sync/operations";
-import { LocalOperationType, VaultFileRecord } from "../types";
+import {
+  DEFAULT_HOSTED_OAUTH_CLIENT_ID,
+  DEFAULT_HOSTED_OAUTH_REDIRECT_URI,
+  LocalOperationType,
+  VaultFileRecord
+} from "../types";
 
 function bindClick(el: HTMLElement, handler: () => void | Promise<void>): void {
   if (typeof (el as { addEventListener?: unknown }).addEventListener === "function") {
@@ -628,5 +635,291 @@ export class UnlockE2eeModal extends Modal {
   onClose(): void {
     this.passphrase = "";
     this.contentEl.empty();
+  }
+}
+
+export interface SignInModalHost extends SyncPluginContext {
+  startDesktopLoopbackOAuth(
+    handleOrDid: string,
+    onSignedIn?: () => void
+  ): Promise<{ authorizeUrl: string; redirectUri: string }>;
+  onSignedIn(): Promise<void>;
+}
+
+export class SignInModal extends Modal {
+  private readonly plugin: SignInModalHost;
+  private readonly onDismiss?: () => void;
+  private handleInput = "";
+  private spaceKeyInput = "";
+  private showLegacyPassword = false;
+  private pdsUrlInput = "";
+  private pdsPassword = "";
+  private authorizeUrl = "";
+  private busy = false;
+  private completed = false;
+
+  constructor(app: App, plugin: SignInModalHost, onDismiss?: () => void) {
+    super(app);
+    this.plugin = plugin;
+    this.onDismiss = onDismiss;
+    this.handleInput = plugin.settings.handle || plugin.settings.did || "";
+    this.spaceKeyInput =
+      plugin.settings.spaceKey || sanitizeSpaceKey(app.vault.getName());
+    this.pdsUrlInput = plugin.settings.pdsUrl || "https://bsky.social";
+  }
+
+  markCompletedAndClose(): void {
+    this.completed = true;
+    this.close();
+  }
+
+  onOpen(): void {
+    this.render();
+  }
+
+  private render(): void {
+    const { contentEl } = this;
+    contentEl.empty();
+    this.setTitle("Connect ATProto Spaces Sync");
+
+    contentEl.createEl("p", {
+      cls: "atproto-modal-summary",
+      text: "Sign in with your AT Protocol account to sync this vault to your private Personal Space."
+    });
+
+    const loopbackAvailable = isLoopbackServerSupported();
+
+    const startOAuth = async () => {
+      if (this.busy) return;
+      const handleOrDid = this.handleInput.trim();
+      if (!handleOrDid) {
+        new Notice("Enter your ATProto handle or DID first.");
+        return;
+      }
+
+      if (handleOrDid.startsWith("did:")) {
+        this.plugin.settings.did = handleOrDid;
+      } else {
+        this.plugin.settings.handle = handleOrDid.replace(/^@/, "");
+      }
+      const trimmedSpaceKey = this.spaceKeyInput.trim();
+      if (trimmedSpaceKey) {
+        this.plugin.settings.spaceKey = trimmedSpaceKey;
+      }
+      this.plugin.settings.authMode = "oauth";
+      this.plugin.settings.onboardingDismissed = true;
+      await this.plugin.saveSettings();
+
+      this.busy = true;
+      this.render();
+      try {
+        let nextAuthorizeUrl: string;
+        if (loopbackAvailable) {
+          const res = await this.plugin.startDesktopLoopbackOAuth(
+            handleOrDid,
+            () => {
+              this.markCompletedAndClose();
+            }
+          );
+          nextAuthorizeUrl = res.authorizeUrl;
+        } else {
+          const res = await this.plugin.auth.startOAuthFlow({
+            handleOrDid,
+            clientId: DEFAULT_HOSTED_OAUTH_CLIENT_ID,
+            redirectUri: DEFAULT_HOSTED_OAUTH_REDIRECT_URI,
+            spaceType: this.plugin.settings.spaceType
+          });
+          nextAuthorizeUrl = res.authorizeUrl;
+          await this.plugin.saveSettings();
+        }
+
+        this.authorizeUrl = nextAuthorizeUrl;
+        if (
+          typeof window !== "undefined" &&
+          typeof window.open === "function"
+        ) {
+          window.open(nextAuthorizeUrl, "_blank");
+        }
+        new Notice(
+          loopbackAvailable
+            ? "Browser opened for ATProto OAuth. Complete sign-in there — this dialog will close automatically."
+            : "Browser opened for ATProto OAuth. Approve access there to return to Obsidian."
+        );
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        new Notice(`Failed to start OAuth sign-in: ${msg}`);
+      } finally {
+        this.busy = false;
+        if (this.contentEl.isConnected && !this.completed) {
+          this.render();
+        }
+      }
+    };
+
+    new Setting(contentEl)
+      .setName("Handle or DID")
+      .setDesc("For example, alice.bsky.social or did:plc:...")
+      .addText((text) => {
+        text
+          .setPlaceholder("alice.bsky.social")
+          .setValue(this.handleInput)
+          .onChange((val) => {
+            this.handleInput = val;
+          });
+        text.inputEl.addEventListener("keydown", (evt) => {
+          if (evt.key === "Enter") {
+            evt.preventDefault();
+            void startOAuth();
+          }
+        });
+      });
+
+    new Setting(contentEl)
+      .setName("Space key")
+      .setDesc("Use the same key across devices to sync into the same Space.")
+      .addText((text) => {
+        text
+          .setPlaceholder(sanitizeSpaceKey(this.app.vault.getName()))
+          .setValue(this.spaceKeyInput)
+          .onChange((val) => {
+            this.spaceKeyInput = val;
+          });
+      });
+
+    new Setting(contentEl)
+      .setName("ATProto OAuth")
+      .setDesc(
+        loopbackAvailable
+          ? "Approve scoped Space access in your browser via a local callback."
+          : "Approve scoped Space access in your browser and return automatically."
+      )
+      .addButton((btn) => {
+        btn
+          .setButtonText(this.busy ? "Opening browser..." : "Sign in with ATProto")
+          .setCta()
+          .setDisabled(this.busy)
+          .onClick(() => {
+            void startOAuth();
+          });
+      });
+
+    if (this.authorizeUrl && this.plugin.settings.pendingOAuth) {
+      const linkBox = contentEl.createDiv({ cls: "atproto-callout is-info" });
+      linkBox.createDiv({
+        text: "Waiting for browser authorization. If your browser did not open, use this link:"
+      });
+      linkBox.createEl("a", {
+        text: this.authorizeUrl,
+        href: this.authorizeUrl
+      });
+
+      new Setting(contentEl).addButton((btn) =>
+        btn.setButtonText("Complete OAuth manually").onClick(() => {
+          new OAuthCallbackModal(this.app, this.plugin, () => {
+            this.markCompletedAndClose();
+            void this.plugin.onSignedIn();
+          }).open();
+        })
+      );
+    }
+
+    if (this.showLegacyPassword) {
+      new Setting(contentEl)
+        .setName("PDS URL")
+        .setDesc("Personal Data Server URL for a legacy PDS session.")
+        .addText((text) =>
+          text
+            .setPlaceholder("https://bsky.social")
+            .setValue(this.pdsUrlInput)
+            .onChange((val) => {
+              this.pdsUrlInput = val;
+            })
+        );
+
+      new Setting(contentEl)
+        .setName("Account password")
+        .setDesc(
+          "Used once to create a session and never saved. PDSes reject app passwords for Spaces."
+        )
+        .addText((text) => {
+          text.inputEl.type = "password";
+          text
+            .setPlaceholder("Account password")
+            .setValue(this.pdsPassword)
+            .onChange((val) => {
+              this.pdsPassword = val;
+            });
+        })
+        .addButton((btn) =>
+          btn
+            .setButtonText("Sign in")
+            .setDisabled(this.busy)
+            .onClick(async () => {
+              const identifier = this.handleInput.trim();
+              if (!identifier || !this.pdsPassword) {
+                new Notice("Enter both your handle/DID and password.");
+                return;
+              }
+              this.busy = true;
+              this.render();
+              try {
+                const res = await this.plugin.auth.loginWithPdsPassword({
+                  identifier,
+                  password: this.pdsPassword,
+                  pdsUrl: this.pdsUrlInput.trim() || "https://bsky.social"
+                });
+                this.plugin.settings.did = res.did;
+                this.plugin.settings.handle = res.handle;
+                this.plugin.settings.pdsUrl = res.pdsUrl;
+                const trimmedKey = this.spaceKeyInput.trim();
+                if (trimmedKey) {
+                  this.plugin.settings.spaceKey = trimmedKey;
+                }
+                this.plugin.settings.onboardingDismissed = true;
+                this.pdsPassword = "";
+                await this.plugin.saveSettings();
+                this.plugin.updateStatusBar();
+                new Notice(`Signed in as @${res.handle}.`);
+                this.markCompletedAndClose();
+                await this.plugin.onSignedIn();
+              } catch (err) {
+                const msg = err instanceof Error ? err.message : String(err);
+                new Notice(`Sign-in failed: ${msg}`);
+              } finally {
+                this.busy = false;
+                if (this.contentEl.isConnected && !this.completed) {
+                  this.render();
+                }
+              }
+            })
+        );
+    }
+
+    const footer = new Setting(contentEl);
+    footer.addButton((btn) =>
+      btn
+        .setButtonText(
+          this.showLegacyPassword
+            ? "Hide legacy PDS login"
+            : "Use legacy PDS password"
+        )
+        .onClick(() => {
+          this.showLegacyPassword = !this.showLegacyPassword;
+          this.render();
+        })
+    );
+    footer.addButton((btn) =>
+      btn.setButtonText("Not now").onClick(() => {
+        this.close();
+      })
+    );
+  }
+
+  onClose(): void {
+    this.pdsPassword = "";
+    this.contentEl.empty();
+    if (!this.completed) {
+      this.onDismiss?.();
+    }
   }
 }

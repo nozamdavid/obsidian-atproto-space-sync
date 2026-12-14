@@ -54,7 +54,11 @@ import {
   SpaceCommit,
   VaultE2eeMetaRecord
 } from "./types";
-import { ConfirmE2eeMigrationModal, UnlockE2eeModal } from "./ui/modals";
+import {
+  ConfirmE2eeMigrationModal,
+  SignInModal,
+  UnlockE2eeModal
+} from "./ui/modals";
 import { AtprotoSpaceSyncSettingTab } from "./ui/settingsTab";
 
 function toArrayBuffer(data: ArrayBuffer | ArrayBufferView): ArrayBuffer {
@@ -79,6 +83,7 @@ export default class AtprotoSpaceSyncPlugin
   private ribbonIconEl: HTMLElement | null = null;
   private statusBarEl: HTMLElement | null = null;
   private settingTab: AtprotoSpaceSyncSettingTab | null = null;
+  private activeSignInModal: SignInModal | null = null;
   private autoPushTimer: number | null = null;
   private leafFlushTimer: number | null = null;
   private lastActiveFilePath: string | null = null;
@@ -229,6 +234,14 @@ export default class AtprotoSpaceSyncPlugin
     });
 
     this.addCommand({
+      id: "sign-in",
+      name: "Sign in to ATProto",
+      callback: () => {
+        this.openSignInModal(false);
+      }
+    });
+
+    this.addCommand({
       id: "materialize-deferred",
       name: "Download all deferred attachments",
       callback: () => {
@@ -261,11 +274,35 @@ export default class AtprotoSpaceSyncPlugin
             console.error("[ATProto Spaces Sync] Quiet startup pull failed:", err);
           }
         })();
+      } else if (!this.settings.onboardingDismissed) {
+        this.openSignInModal(true);
       }
     });
   }
 
+  openSignInModal(markDismissedOnClose = false): void {
+    if (this.activeSignInModal) {
+      return;
+    }
+    const modal = new SignInModal(this.app, this, () => {
+      if (this.activeSignInModal === modal) {
+        this.activeSignInModal = null;
+      }
+      if (markDismissedOnClose && !this.settings.onboardingDismissed) {
+        this.settings.onboardingDismissed = true;
+        void this.saveSettings();
+      }
+    });
+    this.activeSignInModal = modal;
+    modal.open();
+  }
+
   onunload(): void {
+    if (this.activeSignInModal) {
+      const modal = this.activeSignInModal;
+      this.activeSignInModal = null;
+      modal.close();
+    }
     if (this.autoPushTimer !== null) {
       window.clearTimeout(this.autoPushTimer);
       this.autoPushTimer = null;
@@ -347,6 +384,15 @@ export default class AtprotoSpaceSyncPlugin
   }
 
   async onSignedIn(): Promise<void> {
+    if (this.activeSignInModal) {
+      const modal = this.activeSignInModal;
+      this.activeSignInModal = null;
+      modal.markCompletedAndClose();
+    }
+    if (!this.settings.onboardingDismissed) {
+      this.settings.onboardingDismissed = true;
+      await this.saveSettings();
+    }
     this.settingTab?.onAuthStateChanged();
     try {
       await handlePostSignIn(this, {

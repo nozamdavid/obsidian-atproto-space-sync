@@ -261,6 +261,9 @@ export interface PluginSettings {
   e2eeIterations?: number;
   e2eeKeyCache?: E2eeKeyCache;
 
+  /** Onboarding state: avoid re-opening login modal on every restart after dismissal. */
+  onboardingDismissed?: boolean;
+
   /** Persistent sync state. */
   operations: Record<string, LocalOperationType>;
   /** Maps a renamed local path -> permanent TID rkey so renames update in place instead of delete+create. */
@@ -304,6 +307,7 @@ export const DEFAULT_SETTINGS: PluginSettings = {
   lazyAttachmentThresholdBytes: DEFAULT_LAZY_ATTACHMENT_THRESHOLD_BYTES,
   e2eeEnabled: false,
   e2eeRememberKey: true,
+  onboardingDismissed: false,
   operations: {},
   renamedRkeys: {},
   syncedIndex: {},
