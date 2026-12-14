@@ -1,9 +1,37 @@
 import { Platform } from "obsidian";
-import type * as NodeHttp from "node:http";
 
 export const LOOPBACK_CLIENT_ID_PREFIX = "http://localhost";
 const DEFAULT_CALLBACK_PATH = "/callback";
 const DEFAULT_TIMEOUT_MS = 5 * 60 * 1000;
+
+export interface LoopbackHttpRequest {
+  url?: string;
+  method?: string;
+}
+
+export interface LoopbackHttpResponse {
+  writeHead(statusCode: number, headers?: Record<string, string>): unknown;
+  end(chunk?: string): unknown;
+}
+
+export interface LoopbackHttpServer {
+  listening: boolean;
+  address(): { port: number } | string | null;
+  listen(port: number, hostname: string, listeningListener?: () => void): unknown;
+  close(callback?: () => void): unknown;
+  closeAllConnections?(): void;
+  once(event: "error", listener: (err: Error) => void): unknown;
+  removeListener(event: "error", listener: (err: Error) => void): unknown;
+}
+
+export interface LoopbackHttpModule {
+  createServer(
+    requestListener: (
+      req: LoopbackHttpRequest,
+      res: LoopbackHttpResponse
+    ) => void
+  ): LoopbackHttpServer;
+}
 
 export interface LoopbackCallbackResult {
   code: string;
@@ -18,8 +46,8 @@ export interface LoopbackCallbackSession {
   close(): Promise<void>;
 }
 
-function loadNodeHttp(): typeof NodeHttp | null {
-  if (Platform?.isMobile) {
+function loadNodeHttp(): LoopbackHttpModule | null {
+  if (!Platform.isDesktop) {
     return null;
   }
   try {
@@ -31,7 +59,7 @@ function loadNodeHttp(): typeof NodeHttp | null {
     if (typeof dynamicRequire !== "function") {
       return null;
     }
-    const mod = dynamicRequire("http") as typeof NodeHttp | undefined;
+    const mod = dynamicRequire("http") as LoopbackHttpModule | undefined;
     return mod && typeof mod.createServer === "function" ? mod : null;
   } catch {
     return null;
@@ -107,7 +135,7 @@ function renderHtmlPage(title: string, message: string, ok: boolean): string {
 export async function startLoopbackCallbackServer(options?: {
   callbackPath?: string;
   timeoutMs?: number;
-  httpModule?: typeof NodeHttp;
+  httpModule?: LoopbackHttpModule;
 }): Promise<LoopbackCallbackSession> {
   const http = options?.httpModule ?? loadNodeHttp();
   if (!http) {

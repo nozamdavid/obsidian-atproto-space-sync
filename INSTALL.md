@@ -46,7 +46,7 @@ git push -u origin master
 git push origin 0.1.0
 ```
 
-2. [`.github/workflows/release.yml`](./.github/workflows/release.yml) automatically runs lint, tests, and build, then creates the `0.1.0` GitHub Release with `main.js`, `manifest.json`, `styles.css`, and `versions.json` attached.
+2. [`.github/workflows/release.yml`](./.github/workflows/release.yml) automatically runs lint, tests, and build, generates GitHub build provenance attestations, and creates the GitHub Release with `main.js`, `manifest.json`, and `styles.css` attached.
 
 ## 3. Install via BRAT (iOS, Android, or Desktop)
 
