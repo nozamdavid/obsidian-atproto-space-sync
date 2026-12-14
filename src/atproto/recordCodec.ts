@@ -2,6 +2,16 @@ import {
   FILE_COLLECTION_NSID, FOLDER_COLLECTION_NSID, INLINE_TEXT_MAX_BYTES,
   type AtprotoBlobRef, type SyncedItemMeta, type VaultFileRecord, type VaultFolderRecord
 } from "../types";
+import {
+  decryptBytes,
+  decryptEnvelopeB64,
+  encryptBytes,
+  encryptEnvelopeB64,
+  encryptedContentHash,
+  encryptedFilePathToRkey,
+  encryptedFolderPathToRkey,
+  type VaultCryptoKeys
+} from "./e2ee";
 
 const utf8 = new TextEncoder();
 // Treat a leading BOM as file content, so a round trip preserves the original bytes.
@@ -80,7 +90,7 @@ export function isTextFile(path: string, bytes: Uint8Array): boolean {
 }
 
 export async function encodeFileToRecord({
-  path, bytes, mtime, isConfig = false, uploadBlob, existingMeta
+  path, bytes, mtime, isConfig = false, uploadBlob, existingMeta, e2ee
 }: {
   path: string;
   bytes: Uint8Array;
@@ -88,14 +98,85 @@ export async function encodeFileToRecord({
   isConfig?: boolean;
   uploadBlob: (data: Uint8Array, mimeType: string) => Promise<AtprotoBlobRef>;
   existingMeta?: SyncedItemMeta;
+  e2ee?: VaultCryptoKeys;
 }): Promise<{ rkey: string; record: VaultFileRecord; contentHash: string; blobCid?: string }> {
   path = normalizeVaultPath(path);
-  const [contentHash, rkey] = await Promise.all([sha256Hex(bytes), filePathToRkey(path)]);
+  const contentHash = await sha256Hex(bytes);
   const mimeType = guessMimeType(path);
   const size = bytes.byteLength;
+  const truncMtime = Math.trunc(mtime);
+  const updatedAt = new Date().toISOString();
+
+  if (e2ee) {
+    const rkey = await encryptedFilePathToRkey(e2ee, path);
+    const opaqueHash = await encryptedContentHash(e2ee, contentHash);
+    const metaJson = utf8.encode(
+      JSON.stringify({
+        path,
+        mimeType,
+        contentHash,
+        size,
+        mtime: truncMtime,
+        isConfig
+      })
+    );
+    const encryptedMeta = await encryptEnvelopeB64(
+      e2ee,
+      metaJson,
+      `${e2ee.spaceUri}:${rkey}:meta`
+    );
+
+    if (size <= INLINE_TEXT_MAX_BYTES) {
+      const encryptedData = await encryptEnvelopeB64(
+        e2ee,
+        bytes,
+        `${e2ee.spaceUri}:${rkey}:data`
+      );
+      return {
+        rkey,
+        contentHash,
+        record: {
+          $type: FILE_COLLECTION_NSID,
+          path: "",
+          encoding: "e2ee-inline",
+          encryptedMeta,
+          encryptedData,
+          contentHash: opaqueHash,
+          size: 0,
+          mtime: 0,
+          updatedAt
+        }
+      };
+    }
+
+    const encryptedBlobBytes = await encryptBytes(
+      e2ee,
+      bytes,
+      `${e2ee.spaceUri}:${rkey}:blob`
+    );
+    const blob = await uploadBlob(encryptedBlobBytes, "application/octet-stream");
+    return {
+      rkey,
+      contentHash,
+      blobCid: blob.ref.$link,
+      record: {
+        $type: FILE_COLLECTION_NSID,
+        path: "",
+        encoding: "e2ee-blob",
+        encryptedMeta,
+        blob,
+        contentHash: opaqueHash,
+        size: 0,
+        mtime: 0,
+        updatedAt
+      }
+    };
+  }
+
+  const rkey = await filePathToRkey(path);
   const common = {
     $type: FILE_COLLECTION_NSID, path, mimeType, contentHash, size,
-    mtime: Math.trunc(mtime), isConfig, updatedAt: new Date().toISOString()
+    mtime: truncMtime, isConfig, updatedAt
   } as const;
   const text = size <= INLINE_TEXT_MAX_BYTES ? decodeText(path, bytes) : undefined;
   if (text !== undefined) {
@@ -107,19 +188,161 @@ export async function encodeFileToRecord({
   return { rkey, contentHash, blobCid: blob.ref.$link, record: { ...common, encoding: "blob", blob } };
 }
 
+export function isEncryptedFileRecord(record: VaultFileRecord): boolean {
+  return record.encoding === "e2ee-inline" || record.encoding === "e2ee-blob";
+}
+
+export function isEncryptedFolderRecord(record: VaultFolderRecord): boolean {
+  return typeof record.encryptedMeta === "string" && record.encryptedMeta.length > 0;
+}
+
+export async function decodeFileRecordMeta(
+  record: VaultFileRecord,
+  rkey: string,
+  e2ee?: VaultCryptoKeys
+): Promise<VaultFileRecord> {
+  if (!isEncryptedFileRecord(record)) {
+    return record;
+  }
+  if (!e2ee) {
+    throw new Error(
+      "This ATProto Space contains end-to-end encrypted files. Unlock E2EE with your passphrase in Settings."
+    );
+  }
+  if (!record.encryptedMeta) {
+    throw new Error(`Missing encrypted metadata for record ${rkey}`);
+  }
+  const metaBytes = await decryptEnvelopeB64(
+    e2ee,
+    record.encryptedMeta,
+    `${e2ee.spaceUri}:${rkey}:meta`
+  );
+  const meta = JSON.parse(decoder.decode(metaBytes)) as {
+    path: string;
+    mimeType?: string;
+    contentHash: string;
+    size: number;
+    mtime: number;
+    isConfig?: boolean;
+  };
+  return {
+    ...record,
+    path: normalizeVaultPath(meta.path),
+    mimeType: meta.mimeType,
+    contentHash: meta.contentHash,
+    size: meta.size,
+    mtime: meta.mtime,
+    isConfig: meta.isConfig
+  };
+}
+
 export async function decodeRecordToBytes(
-  record: VaultFileRecord, fetchBlob: (cid: string) => Promise<ArrayBuffer>
+  record: VaultFileRecord,
+  fetchBlob: (cid: string) => Promise<ArrayBuffer>,
+  options?: { rkey?: string; e2ee?: VaultCryptoKeys }
 ): Promise<ArrayBuffer> {
   if (record.encoding === "utf-8") return utf8.encode(record.text ?? "").buffer;
-  if (record.encoding !== "blob") throw new Error(`Unknown encoding for ${record.path}`);
-  const cid = record.blob?.ref?.$link;
-  if (!cid) throw new Error(`Missing blob CID for ${record.path}`);
-  return fetchBlob(cid);
+  if (record.encoding === "blob") {
+    const cid = record.blob?.ref?.$link;
+    if (!cid) throw new Error(`Missing blob CID for ${record.path}`);
+    return fetchBlob(cid);
+  }
+  if (record.encoding === "e2ee-inline") {
+    const e2ee = options?.e2ee;
+    const rkey = options?.rkey;
+    if (!e2ee || !rkey) {
+      throw new Error("E2EE key and rkey are required to decrypt inline file.");
+    }
+    if (!record.encryptedData) {
+      throw new Error(`Missing encryptedData for ${record.path || rkey}`);
+    }
+    const bytes = await decryptEnvelopeB64(
+      e2ee,
+      record.encryptedData,
+      `${e2ee.spaceUri}:${rkey}:data`
+    );
+    return bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
+  }
+  if (record.encoding === "e2ee-blob") {
+    const e2ee = options?.e2ee;
+    const rkey = options?.rkey;
+    if (!e2ee || !rkey) {
+      throw new Error("E2EE key and rkey are required to decrypt blob file.");
+    }
+    const cid = record.blob?.ref?.$link;
+    if (!cid) throw new Error(`Missing blob CID for ${record.path || rkey}`);
+    const ciphertext = new Uint8Array(await fetchBlob(cid));
+    const bytes = await decryptBytes(
+      e2ee,
+      ciphertext,
+      `${e2ee.spaceUri}:${rkey}:blob`
+    );
+    return bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
+  }
+  throw new Error(`Unknown encoding for ${record.path}`);
 }
 
 export function buildFolderRecord(path: string, isConfig = false): VaultFolderRecord {
   return {
     $type: FOLDER_COLLECTION_NSID, path: normalizeVaultPath(path),
     isConfig, updatedAt: new Date().toISOString()
+  };
+}
+
+export async function encodeFolderToRecord(
+  path: string,
+  isConfig = false,
+  e2ee?: VaultCryptoKeys
+): Promise<{ rkey: string; record: VaultFolderRecord }> {
+  const normPath = normalizeVaultPath(path);
+  if (!e2ee) {
+    return {
+      rkey: await folderPathToRkey(normPath),
+      record: buildFolderRecord(normPath, isConfig)
+    };
+  }
+  const rkey = await encryptedFolderPathToRkey(e2ee, normPath);
+  const encryptedMeta = await encryptEnvelopeB64(
+    e2ee,
+    utf8.encode(JSON.stringify({ path: normPath, isConfig })),
+    `${e2ee.spaceUri}:${rkey}:folder`
+  );
+  return {
+    rkey,
+    record: {
+      $type: FOLDER_COLLECTION_NSID,
+      path: "",
+      encryptedMeta,
+      updatedAt: new Date().toISOString()
+    }
+  };
+}
+
+export async function decodeFolderRecordMeta(
+  record: VaultFolderRecord,
+  rkey: string,
+  e2ee?: VaultCryptoKeys
+): Promise<VaultFolderRecord> {
+  if (!isEncryptedFolderRecord(record)) {
+    return record;
+  }
+  if (!e2ee) {
+    throw new Error(
+      "This ATProto Space contains end-to-end encrypted folders. Unlock E2EE with your passphrase in Settings."
+    );
+  }
+  const metaBytes = await decryptEnvelopeB64(
+    e2ee,
+    record.encryptedMeta!,
+    `${e2ee.spaceUri}:${rkey}:folder`
+  );
+  const meta = JSON.parse(decoder.decode(metaBytes)) as {
+    path: string;
+    isConfig?: boolean;
+  };
+  return {
+    ...record,
+    path: normalizeVaultPath(meta.path),
+    isConfig: meta.isConfig
   };
 }

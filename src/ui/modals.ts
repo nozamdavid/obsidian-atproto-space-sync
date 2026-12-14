@@ -1,6 +1,10 @@
 import { App, Modal, Notice, Setting } from "obsidian";
-import { decodeRecordToBytes } from "../atproto/recordCodec";
+import {
+  decodeFileRecordMeta,
+  decodeRecordToBytes
+} from "../atproto/recordCodec";
 import { SyncPluginContext } from "../sync/context";
+import { resolveActiveE2eeKeys } from "../sync/helpers";
 import { findSyncedByPath } from "../sync/operations";
 import { LocalOperationType, VaultFileRecord } from "../types";
 
@@ -127,10 +131,18 @@ export class ConfirmUndoModal extends Modal {
               `Remote record not found in Space (${meta.collection}/${meta.rkey}).`
             );
           }
-          const bytes = await decodeRecordToBytes(remote.value, (cid) =>
-            this.ctx.space.getBlob(cid)
+          const e2ee = await resolveActiveE2eeKeys(this.ctx);
+          const hydrated = await decodeFileRecordMeta(
+            remote.value,
+            meta.rkey,
+            e2ee
           );
-          await this.ctx.upsertFile(this.path, bytes, remote.value.mtime);
+          const bytes = await decodeRecordToBytes(
+            hydrated,
+            (cid) => this.ctx.space.getBlob(cid),
+            { rkey: meta.rkey, e2ee }
+          );
+          await this.ctx.upsertFile(this.path, bytes, hydrated.mtime);
         }
       }
       delete this.ctx.settings.operations[this.path];

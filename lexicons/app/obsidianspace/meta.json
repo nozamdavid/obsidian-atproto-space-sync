@@ -1,0 +1,52 @@
+{
+  "lexicon": 1,
+  "id": "app.obsidianspace.meta",
+  "defs": {
+    "main": {
+      "type": "record",
+      "description": "Vault-level metadata stored in an Obsidian Vault AT Protocol Space (such as E2EE KDF parameters and passphrase verifier).",
+      "key": "literal:e2ee",
+      "record": {
+        "type": "object",
+        "required": [
+          "version",
+          "kdf",
+          "iterations",
+          "salt",
+          "verifier",
+          "updatedAt"
+        ],
+        "properties": {
+          "version": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "kdf": {
+            "type": "string",
+            "knownValues": ["PBKDF2-SHA256"]
+          },
+          "iterations": {
+            "type": "integer",
+            "minimum": 100000
+          },
+          "salt": {
+            "type": "string",
+            "description": "Base64url-encoded 16-byte KDF salt."
+          },
+          "verifier": {
+            "type": "object",
+            "required": ["iv", "ct"],
+            "properties": {
+              "iv": { "type": "string" },
+              "ct": { "type": "string" }
+            }
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "datetime"
+          }
+        }
+      }
+    }
+  }
+}

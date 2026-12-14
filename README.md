@@ -21,6 +21,9 @@ Inspired by the official Obsidian community plugin [`richardx366/Obsidian-Google
   - `app.obsidianspace.vault` — Space type declaration (`type: "space"`).
   - `app.obsidianspace.file` — Vault file record keyed by deterministic path hash (`f-<sha256>`). Small UTF-8 text files (≤ 64 KiB, such as Markdown notes and JSON) are stored inline for single-round-trip incremental sync; larger files and binary attachments (images, PDFs, audio) are uploaded via `com.atproto.repo.uploadBlob` and fetched via `com.atproto.space.getBlob`.
   - `app.obsidianspace.folder` — Folder record (`d-<sha256>`) to preserve empty folders.
+  - `app.obsidianspace.meta` — Optional vault metadata record (`rkey: "e2ee"`) storing PBKDF2-SHA256 salt, iteration count, and AES-256-GCM passphrase verifier when optional End-to-End Encryption is enabled.
+- **Optional Client-Side E2EE (Off by Default)**:
+  - Enable in **Settings → End-to-End Encryption (Optional)** to encrypt note contents, binary attachments, and file/folder paths with AES-256-GCM (PBKDF2-SHA256 600,000 iterations + HKDF domain-separated subkeys) and opaque HMAC-SHA256 record keys (`fe-...` / `de-...`), so even your PDS host cannot inspect your vault.
 - **Incremental & Self-Healing Sync**:
   - **Pull** calls `com.atproto.space.listRepoOps(since: lastRepoRev)` to fetch only new operations since the last commit revision, automatically falling back to full `com.atproto.space.listRecords` if the oplog is empty, truncated, or uninitialized.
   - **Push** uploads any changed binary/large blobs first, then applies creates, updates, and deletes atomically in batches via `com.atproto.space.applyWrites` (auto-chunked within the PDS 200-write and payload-size limits).

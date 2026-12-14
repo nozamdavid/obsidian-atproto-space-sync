@@ -1,4 +1,5 @@
 import { TFile, TFolder, normalizePath } from "obsidian";
+import { importCachedVaultKeys, type VaultCryptoKeys } from "../atproto/e2ee";
 import { sanitizeSpaceKey } from "../atproto/recordCodec";
 import {
   FILE_COLLECTION_NSID,
@@ -26,6 +27,30 @@ export async function ensureResolvedSpace(ctx: SyncPluginContext): Promise<strin
     ctx.settings.spaceUri = spaceUri;
   }
   return spaceUri;
+}
+
+export async function resolveActiveE2eeKeys(
+  ctx: SyncPluginContext
+): Promise<VaultCryptoKeys | undefined> {
+  if (!ctx.settings.e2eeEnabled) {
+    return undefined;
+  }
+  const spaceUri = ctx.settings.spaceUri || ctx.auth.getSpaceUri();
+  if (ctx.e2eeKeys && (!spaceUri || ctx.e2eeKeys.spaceUri === spaceUri)) {
+    return ctx.e2eeKeys;
+  }
+  if (
+    ctx.settings.e2eeRememberKey &&
+    ctx.settings.e2eeKeyCache &&
+    (!spaceUri || ctx.settings.e2eeKeyCache.spaceUri === spaceUri)
+  ) {
+    const imported = await importCachedVaultKeys(ctx.settings.e2eeKeyCache);
+    ctx.e2eeKeys = imported;
+    return imported;
+  }
+  throw new Error(
+    "End-to-end encryption is locked. Open Settings → ATProto Space Sync and enter your passphrase to unlock."
+  );
 }
 
 export function collectLocalVaultPaths(

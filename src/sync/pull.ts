@@ -1,9 +1,15 @@
 import { Notice, normalizePath } from "obsidian";
-import { decodeRecordToBytes, sha256Hex } from "../atproto/recordCodec";
+import {
+  decodeFileRecordMeta,
+  decodeFolderRecordMeta,
+  decodeRecordToBytes,
+  sha256Hex
+} from "../atproto/recordCodec";
 import {
   ConflictRecord,
   FILE_COLLECTION_NSID,
   FOLDER_COLLECTION_NSID,
+  META_COLLECTION_NSID,
   SpaceCommit,
   SpaceOpEntry,
   SpaceRecordEntry,
@@ -20,6 +26,7 @@ import {
   ensureResolvedSpace,
   existsLocally,
   readLocalFileBytes,
+  resolveActiveE2eeKeys,
   updateCommitState
 } from "./helpers";
 import {
@@ -92,8 +99,9 @@ export async function pull(
   }
 
   try {
-    // 1. Ensure space exists
+    // 1. Ensure space exists & resolve optional E2EE keys
     await ensureResolvedSpace(ctx);
+    const e2ee = await resolveActiveE2eeKeys(ctx);
 
     // 2. Reconcile offline local changes
     const localPaths = collectLocalVaultPaths(ctx);
@@ -131,6 +139,9 @@ export async function pull(
       }
 
       for (const op of coalesced.values()) {
+        if (op.collection === META_COLLECTION_NSID) {
+          continue;
+        }
         if (op.cid === null) {
           const existing = ctx.settings.syncedIndex[op.rkey];
           if (existing) {
@@ -160,28 +171,45 @@ export async function pull(
           value = fetched.value;
         }
 
-        const normPath = normalizePath(value.path);
-        if (shouldIgnorePath(normPath, ignorePatterns, configDir, syncConfigFiles)) {
-          continue;
-        }
-
-        const existing = ctx.settings.syncedIndex[op.rkey];
-        const existsLocal = await existsLocally(ctx, normPath);
-        if (existing && existing.cid === cid && existsLocal) {
-          continue;
-        }
-
         if (op.collection === FOLDER_COLLECTION_NSID) {
+          const hydrated = await decodeFolderRecordMeta(
+            value as VaultFolderRecord,
+            op.rkey,
+            e2ee
+          );
+          const normPath = normalizePath(hydrated.path);
+          if (shouldIgnorePath(normPath, ignorePatterns, configDir, syncConfigFiles)) {
+            continue;
+          }
+          const existing = ctx.settings.syncedIndex[op.rkey];
+          const existsLocal = await existsLocally(ctx, normPath);
+          if (existing && existing.cid === cid && existsLocal) {
+            continue;
+          }
           remoteFolderUpserts.push({
             rkey: op.rkey,
             cid,
-            record: value as VaultFolderRecord
+            record: hydrated
           });
         } else if (op.collection === FILE_COLLECTION_NSID) {
+          const hydrated = await decodeFileRecordMeta(
+            value as VaultFileRecord,
+            op.rkey,
+            e2ee
+          );
+          const normPath = normalizePath(hydrated.path);
+          if (shouldIgnorePath(normPath, ignorePatterns, configDir, syncConfigFiles)) {
+            continue;
+          }
+          const existing = ctx.settings.syncedIndex[op.rkey];
+          const existsLocal = await existsLocally(ctx, normPath);
+          if (existing && existing.cid === cid && existsLocal) {
+            continue;
+          }
           remoteFileUpserts.push({
             rkey: op.rkey,
             cid,
-            record: value as VaultFileRecord
+            record: hydrated
           });
         }
       }
@@ -205,6 +233,9 @@ export async function pull(
       }
 
       for (const entry of entries) {
+        if (entry.collection === META_COLLECTION_NSID) {
+          continue;
+        }
         let value = entry.value;
         let cid = entry.cid;
         if (!value) {
@@ -217,33 +248,55 @@ export async function pull(
           cid = fetched.cid;
         }
 
-        const normPath = normalizePath(value.path);
-        if (shouldIgnorePath(normPath, ignorePatterns, configDir, syncConfigFiles)) {
-          continue;
-        }
-
-        const existing = ctx.settings.syncedIndex[entry.rkey];
-        const existsLocal = await existsLocally(ctx, normPath);
-        const isPendingLocalDelete = ctx.settings.operations[normPath] === "delete";
-        if (
-          existing &&
-          existing.cid === cid &&
-          (existsLocal || (!options?.forceFullSync && isPendingLocalDelete))
-        ) {
-          continue;
-        }
-
         if (entry.collection === FOLDER_COLLECTION_NSID) {
+          const hydrated = await decodeFolderRecordMeta(
+            value as VaultFolderRecord,
+            entry.rkey,
+            e2ee
+          );
+          const normPath = normalizePath(hydrated.path);
+          if (shouldIgnorePath(normPath, ignorePatterns, configDir, syncConfigFiles)) {
+            continue;
+          }
+          const existing = ctx.settings.syncedIndex[entry.rkey];
+          const existsLocal = await existsLocally(ctx, normPath);
+          const isPendingLocalDelete = ctx.settings.operations[normPath] === "delete";
+          if (
+            existing &&
+            existing.cid === cid &&
+            (existsLocal || (!options?.forceFullSync && isPendingLocalDelete))
+          ) {
+            continue;
+          }
           remoteFolderUpserts.push({
             rkey: entry.rkey,
             cid,
-            record: value as VaultFolderRecord
+            record: hydrated
           });
         } else if (entry.collection === FILE_COLLECTION_NSID) {
+          const hydrated = await decodeFileRecordMeta(
+            value as VaultFileRecord,
+            entry.rkey,
+            e2ee
+          );
+          const normPath = normalizePath(hydrated.path);
+          if (shouldIgnorePath(normPath, ignorePatterns, configDir, syncConfigFiles)) {
+            continue;
+          }
+          const existing = ctx.settings.syncedIndex[entry.rkey];
+          const existsLocal = await existsLocally(ctx, normPath);
+          const isPendingLocalDelete = ctx.settings.operations[normPath] === "delete";
+          if (
+            existing &&
+            existing.cid === cid &&
+            (existsLocal || (!options?.forceFullSync && isPendingLocalDelete))
+          ) {
+            continue;
+          }
           remoteFileUpserts.push({
             rkey: entry.rkey,
             cid,
-            record: value as VaultFileRecord
+            record: hydrated
           });
         }
       }
@@ -328,8 +381,10 @@ export async function pull(
             // Keep local deletion pending; update syncedIndex cid so next push can delete
             ctx.settings.syncedIndex[rkey] = buildFileSyncedMeta(rkey, cid, record);
           } else {
-            const remoteBytes = await decodeRecordToBytes(record, (blobCid) =>
-              ctx.space.getBlob(blobCid)
+            const remoteBytes = await decodeRecordToBytes(
+              record,
+              (blobCid) => ctx.space.getBlob(blobCid),
+              { rkey, e2ee }
             );
             await ctx.upsertFile(normPath, remoteBytes, record.mtime);
             ctx.settings.syncedIndex[rkey] = buildFileSyncedMeta(rkey, cid, record);
@@ -346,15 +401,19 @@ export async function pull(
             }
           } else if (!localOp) {
             // No pending local change: cleanly apply remote update
-            const remoteBytes = await decodeRecordToBytes(record, (blobCid) =>
-              ctx.space.getBlob(blobCid)
+            const remoteBytes = await decodeRecordToBytes(
+              record,
+              (blobCid) => ctx.space.getBlob(blobCid),
+              { rkey, e2ee }
             );
             await ctx.upsertFile(normPath, remoteBytes, record.mtime);
             ctx.settings.syncedIndex[rkey] = buildFileSyncedMeta(rkey, cid, record);
           } else {
             // Conflict: local file modified/created AND remote differs
-            const remoteBytes = await decodeRecordToBytes(record, (blobCid) =>
-              ctx.space.getBlob(blobCid)
+            const remoteBytes = await decodeRecordToBytes(
+              record,
+              (blobCid) => ctx.space.getBlob(blobCid),
+              { rkey, e2ee }
             );
             const strategy = ctx.settings.conflictStrategy;
 

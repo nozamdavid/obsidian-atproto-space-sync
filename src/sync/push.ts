@@ -1,9 +1,9 @@
 import { Notice, TFolder, normalizePath } from "obsidian";
+import { encryptedFilePathToRkey } from "../atproto/e2ee";
 import {
-  buildFolderRecord,
   encodeFileToRecord,
-  filePathToRkey,
-  folderPathToRkey
+  encodeFolderToRecord,
+  filePathToRkey
 } from "../atproto/recordCodec";
 import {
   FILE_COLLECTION_NSID,
@@ -16,7 +16,8 @@ import { SyncPluginContext } from "./context";
 import {
   collectLocalVaultPaths,
   ensureResolvedSpace,
-  readLocalFileBytes
+  readLocalFileBytes,
+  resolveActiveE2eeKeys
 } from "./helpers";
 import {
   batchAsync,
@@ -91,8 +92,9 @@ export async function push(
     return false;
   }
 
-  // 1. Ensure space exists & reconcile offline changes
+  // 1. Ensure space exists, verify E2EE keys if enabled & reconcile offline changes
   await ensureResolvedSpace(ctx);
+  const e2ee = await resolveActiveE2eeKeys(ctx);
   const localPaths = collectLocalVaultPaths(ctx);
   reconcileOfflineChanges(
     ctx.settings.operations,
@@ -209,9 +211,12 @@ export async function push(
     const folderBatches = foldersToBatches(folderPaths);
     for (const batch of folderBatches) {
       for (const folderPath of batch) {
-        const rkey = await folderPathToRkey(folderPath);
         const isConfig = isConfigPath(folderPath, configDir);
-        const record = buildFolderRecord(folderPath, isConfig);
+        const { rkey, record } = await encodeFolderToRecord(
+          folderPath,
+          isConfig,
+          e2ee
+        );
         const existing =
           ctx.settings.syncedIndex[rkey] ??
           findSyncedByPath(ctx.settings.syncedIndex, folderPath);
@@ -254,7 +259,9 @@ export async function push(
         }
 
         const isConfig = isConfigPath(filePath, configDir);
-        const expectedRkey = await filePathToRkey(filePath);
+        const expectedRkey = e2ee
+          ? await encryptedFilePathToRkey(e2ee, filePath)
+          : await filePathToRkey(filePath);
         const existingMeta =
           ctx.settings.syncedIndex[expectedRkey] ??
           findSyncedByPath(ctx.settings.syncedIndex, filePath);
@@ -265,7 +272,8 @@ export async function push(
           mtime: localData.mtime,
           isConfig,
           uploadBlob: (data, mimeType) => ctx.space.uploadBlob(data, mimeType),
-          existingMeta
+          existingMeta,
+          e2ee
         });
 
         encodedCount += 1;
@@ -298,8 +306,8 @@ export async function push(
             cid: existingMeta?.cid ?? "",
             contentHash: encoded.contentHash,
             blobCid: encoded.blobCid,
-            size: encoded.record.size,
-            mtime: encoded.record.mtime,
+            size: localData.bytes.byteLength,
+            mtime: Math.trunc(localData.mtime),
             isConfig
           }
         };

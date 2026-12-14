@@ -9,6 +9,13 @@ import {
 } from "obsidian";
 import { AtprotoAuthManager } from "./atproto/auth";
 import {
+  createE2eeMetaRecord,
+  exportVaultKeysToCache,
+  importCachedVaultKeys,
+  unlockWithE2eeMeta,
+  type VaultCryptoKeys
+} from "./atproto/e2ee";
+import {
   LoopbackCallbackSession,
   buildLoopbackClientId,
   startLoopbackCallbackServer
@@ -16,6 +23,7 @@ import {
 import { sanitizeSpaceKey } from "./atproto/recordCodec";
 import { AtprotoSpaceClient } from "./atproto/spaceClient";
 import { SyncPluginContext } from "./sync/context";
+import { ensureResolvedSpace } from "./sync/helpers";
 import {
   isConfigPath,
   recordCreate,
@@ -31,8 +39,11 @@ import {
   AtprotoAuthManagerInterface,
   AtprotoSpaceClientInterface,
   DEFAULT_SETTINGS,
+  E2EE_META_RKEY,
+  META_COLLECTION_NSID,
   PluginSettings,
-  SpaceCommit
+  SpaceCommit,
+  VaultE2eeMetaRecord
 } from "./types";
 import { AtprotoSpaceSyncSettingTab } from "./ui/settingsTab";
 
@@ -53,6 +64,7 @@ export default class AtprotoSpaceSyncPlugin
   auth!: AtprotoAuthManagerInterface;
   space!: AtprotoSpaceClientInterface;
   syncing = false;
+  e2eeKeys: VaultCryptoKeys | null = null;
 
   private ribbonIconEl: HTMLElement | null = null;
   private statusBarEl: HTMLElement | null = null;
@@ -69,6 +81,19 @@ export default class AtprotoSpaceSyncPlugin
 
   async onload(): Promise<void> {
     await this.loadSettings();
+
+    if (
+      this.settings.e2eeEnabled &&
+      this.settings.e2eeRememberKey &&
+      this.settings.e2eeKeyCache
+    ) {
+      try {
+        this.e2eeKeys = await importCachedVaultKeys(this.settings.e2eeKeyCache);
+      } catch {
+        this.e2eeKeys = null;
+        this.settings.e2eeKeyCache = undefined;
+      }
+    }
 
     this.auth = new AtprotoAuthManager(
       () => this.settings,
@@ -158,6 +183,10 @@ export default class AtprotoSpaceSyncPlugin
       this.registerVaultWatchers();
 
       if (this.auth.isAuthenticated()) {
+        if (this.settings.e2eeEnabled && !this.e2eeKeys) {
+          this.updateStatusBar();
+          return;
+        }
         void this.space
           .checkConnection()
           .then((connected) => {
@@ -180,7 +209,73 @@ export default class AtprotoSpaceSyncPlugin
       void this.activeLoopbackSession.close().catch(() => {});
       this.activeLoopbackSession = null;
     }
+    this.e2eeKeys = null;
     this.debouncedSave.cancel();
+  }
+
+  async enableOrUnlockE2ee(
+    passphrase: string
+  ): Promise<"initialized" | "unlocked"> {
+    if (!this.auth.isAuthenticated()) {
+      throw new Error("Sign in to ATProto before configuring E2EE.");
+    }
+    const spaceUri = await ensureResolvedSpace(this);
+    const existing = await this.space.getRecord<VaultE2eeMetaRecord>(
+      META_COLLECTION_NSID,
+      E2EE_META_RKEY,
+      spaceUri
+    );
+
+    let mode: "initialized" | "unlocked";
+    let keys: VaultCryptoKeys;
+    let meta: VaultE2eeMetaRecord;
+
+    if (existing?.value) {
+      meta = existing.value;
+      keys = await unlockWithE2eeMeta(passphrase, meta, spaceUri);
+      mode = "unlocked";
+    } else {
+      const created = await createE2eeMetaRecord(passphrase, spaceUri);
+      meta = created.meta;
+      keys = created.keys;
+      await this.space.putRecord(
+        META_COLLECTION_NSID,
+        E2EE_META_RKEY,
+        meta as unknown as Record<string, unknown>,
+        spaceUri
+      );
+      mode = "initialized";
+    }
+
+    this.e2eeKeys = keys;
+    this.settings.e2eeEnabled = true;
+    this.settings.e2eeSalt = meta.salt;
+    this.settings.e2eeIterations = meta.iterations;
+    this.settings.e2eeKeyCache = this.settings.e2eeRememberKey
+      ? exportVaultKeysToCache(keys)
+      : undefined;
+    await this.saveSettings();
+    this.updateStatusBar();
+    return mode;
+  }
+
+  async lockE2ee(clearRememberedKey = false): Promise<void> {
+    this.e2eeKeys = null;
+    if (clearRememberedKey) {
+      this.settings.e2eeKeyCache = undefined;
+    }
+    await this.saveSettings();
+    this.updateStatusBar();
+  }
+
+  async disableE2ee(): Promise<void> {
+    this.e2eeKeys = null;
+    this.settings.e2eeEnabled = false;
+    this.settings.e2eeSalt = undefined;
+    this.settings.e2eeIterations = undefined;
+    this.settings.e2eeKeyCache = undefined;
+    await this.saveSettings();
+    this.updateStatusBar();
   }
 
   async startDesktopLoopbackOAuth(
@@ -326,9 +421,14 @@ export default class AtprotoSpaceSyncPlugin
       this.statusBarEl.setText("ATProto: Syncing...");
       return;
     }
+    if (this.settings.e2eeEnabled && !this.e2eeKeys) {
+      this.statusBarEl.setText("ATProto: E2EE locked");
+      return;
+    }
     const pending = Object.keys(this.settings.operations).length;
+    const prefix = this.settings.e2eeEnabled ? "ATProto (E2EE)" : "ATProto";
     this.statusBarEl.setText(
-      pending > 0 ? `ATProto: ${pending} pending` : "ATProto: Idle"
+      pending > 0 ? `${prefix}: ${pending} pending` : `${prefix}: Idle`
     );
   }
 

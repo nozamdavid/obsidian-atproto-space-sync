@@ -1,4 +1,5 @@
 import { App, Notice, TAbstractFile, TFile, TFolder } from "obsidian";
+import type { VaultCryptoKeys } from "../atproto/e2ee";
 import {
   AtprotoAuthManagerInterface,
   AtprotoSpaceClientInterface,
@@ -12,6 +13,7 @@ export interface SyncPluginContext {
   auth: AtprotoAuthManagerInterface;
   space: AtprotoSpaceClientInterface;
   syncing: boolean;
+  e2eeKeys?: VaultCryptoKeys | null;
 
   saveSettings(): Promise<void>;
   startSync(): boolean;

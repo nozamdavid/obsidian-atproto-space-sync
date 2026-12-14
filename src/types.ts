@@ -5,6 +5,8 @@
 export const SPACE_TYPE_NSID = "app.obsidianspace.vault";
 export const FILE_COLLECTION_NSID = "app.obsidianspace.file";
 export const FOLDER_COLLECTION_NSID = "app.obsidianspace.folder";
+export const META_COLLECTION_NSID = "app.obsidianspace.meta";
+export const E2EE_META_RKEY = "e2ee";
 export const PERSONAL_SPACE_POLICY_TYPE = "com.atproto.personalspace.policy";
 
 /** Inline UTF-8 threshold (64 KiB). Larger or binary files are stored as ATProto blobs. */
@@ -32,9 +34,11 @@ export interface AtprotoBlobRef {
 export interface VaultFileRecord {
   $type: typeof FILE_COLLECTION_NSID;
   path: string;
-  encoding: "utf-8" | "blob";
+  encoding: "utf-8" | "blob" | "e2ee-inline" | "e2ee-blob";
   text?: string;
   blob?: AtprotoBlobRef;
+  encryptedMeta?: string;
+  encryptedData?: string;
   mimeType?: string;
   contentHash: string;
   size: number;
@@ -46,8 +50,28 @@ export interface VaultFileRecord {
 export interface VaultFolderRecord {
   $type: typeof FOLDER_COLLECTION_NSID;
   path: string;
+  encryptedMeta?: string;
   isConfig?: boolean;
   updatedAt: string;
+}
+
+export interface VaultE2eeMetaRecord {
+  $type: typeof META_COLLECTION_NSID;
+  version: 1;
+  kdf: "PBKDF2-SHA256";
+  iterations: number;
+  salt: string;
+  verifier: {
+    iv: string;
+    ct: string;
+  };
+  updatedAt: string;
+}
+
+export interface E2eeKeyCache {
+  encKeyB64: string;
+  rkeyKeyB64: string;
+  spaceUri: string;
 }
 
 export type VaultSpaceRecord = VaultFileRecord | VaultFolderRecord;
@@ -206,6 +230,13 @@ export interface PluginSettings {
   conflictStrategy: ConflictStrategy;
   ignorePatterns: string[];
 
+  /** Optional client-side End-to-End Encryption (AES-256-GCM). */
+  e2eeEnabled: boolean;
+  e2eeRememberKey: boolean;
+  e2eeSalt?: string;
+  e2eeIterations?: number;
+  e2eeKeyCache?: E2eeKeyCache;
+
   /** Persistent sync state. */
   operations: Record<string, LocalOperationType>;
   /** Maps rkey -> synced metadata for both files (f-...) and folders (d-...). */
@@ -235,6 +266,8 @@ export const DEFAULT_SETTINGS: PluginSettings = {
   syncConfigFiles: false,
   conflictStrategy: "keep-both",
   ignorePatterns: [".DS_Store", "Thumbs.db", ".trash/"],
+  e2eeEnabled: false,
+  e2eeRememberKey: true,
   operations: {},
   syncedIndex: {},
   lastRepoRev: "",

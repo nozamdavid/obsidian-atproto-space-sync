@@ -24,8 +24,8 @@
           },
           "encoding": {
             "type": "string",
-            "knownValues": ["utf-8", "blob"],
-            "description": "Whether file content is stored inline as UTF-8 text or referenced via an ATProto blob."
+            "knownValues": ["utf-8", "blob", "e2ee-inline", "e2ee-blob"],
+            "description": "Whether file content is stored inline as UTF-8, as an ATProto blob, or end-to-end encrypted (inline or blob)."
           },
           "text": {
             "type": "string",
@@ -34,7 +34,15 @@
           "blob": {
             "type": "blob",
             "accept": ["*/*"],
-            "description": "Blob reference when encoding is 'blob'."
+            "description": "Blob reference when encoding is 'blob' or 'e2ee-blob'."
+          },
+          "encryptedMeta": {
+            "type": "string",
+            "description": "Base64url-encoded AES-256-GCM envelope (IV || ciphertext) of file metadata when E2EE is enabled."
+          },
+          "encryptedData": {
+            "type": "string",
+            "description": "Base64url-encoded AES-256-GCM envelope (IV || ciphertext) of raw file bytes when encoding is 'e2ee-inline'."
           },
           "mimeType": {
             "type": "string",

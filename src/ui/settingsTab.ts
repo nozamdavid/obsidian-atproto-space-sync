@@ -1,4 +1,5 @@
 import { App, Notice, Plugin, PluginSettingTab, Setting } from "obsidian";
+import { exportVaultKeysToCache } from "../atproto/e2ee";
 import {
   isLoopbackClientId,
   isLoopbackServerSupported
@@ -23,11 +24,15 @@ export interface SyncPluginWithCommands extends SyncPluginContext {
     handleOrDid: string,
     onSignedIn?: () => void
   ): Promise<{ authorizeUrl: string; redirectUri: string }>;
+  enableOrUnlockE2ee(passphrase: string): Promise<"initialized" | "unlocked">;
+  lockE2ee(clearRememberedKey?: boolean): Promise<void>;
+  disableE2ee(): Promise<void>;
 }
 
 export class AtprotoSpaceSyncSettingTab extends PluginSettingTab {
   private readonly plugin: SyncPluginWithCommands;
   private pdsPassword = "";
+  private e2eePassphrase = "";
   private lastAuthorizeUrl = "";
 
   constructor(app: App, plugin: SyncPluginWithCommands) {
@@ -42,6 +47,7 @@ export class AtprotoSpaceSyncSettingTab extends PluginSettingTab {
     this.renderStatusBanner(containerEl);
     this.renderAuthSection(containerEl);
     this.renderSpaceSection(containerEl);
+    this.renderE2eeSection(containerEl);
     this.renderSyncBehaviorSection(containerEl);
     this.renderMaintenanceSection(containerEl);
   }
@@ -341,7 +347,9 @@ export class AtprotoSpaceSyncSettingTab extends PluginSettingTab {
           .setWarning()
           .onClick(async () => {
             auth.logout();
+            this.plugin.e2eeKeys = null;
             this.pdsPassword = "";
+            this.e2eePassphrase = "";
             await this.plugin.saveSettings();
             this.plugin.updateStatusBar();
             new Notice("Signed out of ATProto.");
@@ -428,6 +436,133 @@ export class AtprotoSpaceSyncSettingTab extends PluginSettingTab {
             }
           })
       );
+  }
+
+  private renderE2eeSection(containerEl: HTMLElement): void {
+    const { settings } = this.plugin;
+    const isUnlocked = Boolean(this.plugin.e2eeKeys);
+
+    new Setting(containerEl)
+      .setName("End-to-End Encryption (Optional)")
+      .setHeading();
+
+    const statusText = !settings.e2eeEnabled
+      ? "Disabled — files are stored privately in your ATProto Space without client-side encryption."
+      : isUnlocked
+        ? "Enabled and unlocked (AES-256-GCM). Note contents, attachments, and file/folder paths are encrypted before leaving this device."
+        : "Enabled but locked — enter your passphrase below to unlock syncing.";
+
+    const callout = containerEl.createDiv({
+      cls: `atproto-callout ${
+        !settings.e2eeEnabled
+          ? "is-info"
+          : isUnlocked
+            ? "is-success"
+            : "is-warning"
+      }`
+    });
+    callout.createEl("div", { text: statusText });
+
+    new Setting(containerEl)
+      .setName("Enable End-to-End Encryption")
+      .setDesc(
+        "Optional client-side AES-256-GCM encryption so even your PDS host cannot read your vault. If you lose your passphrase, encrypted remote notes cannot be recovered."
+      )
+      .addToggle((toggle) =>
+        toggle.setValue(settings.e2eeEnabled).onChange(async (val) => {
+          if (!val) {
+            await this.plugin.disableE2ee();
+            this.e2eePassphrase = "";
+            new Notice("End-to-end encryption disabled.");
+          } else {
+            settings.e2eeEnabled = true;
+            await this.plugin.saveSettings();
+            this.plugin.updateStatusBar();
+          }
+          this.display();
+        })
+      );
+
+    if (settings.e2eeEnabled) {
+      new Setting(containerEl)
+        .setName("Encryption Passphrase")
+        .setDesc(
+          "Used with PBKDF2-SHA256 (600,000 iterations) + HKDF to derive encryption keys. The passphrase itself is never saved."
+        )
+        .addText((text) => {
+          text.inputEl.type = "password";
+          text
+            .setPlaceholder("Enter vault encryption passphrase")
+            .setValue(this.e2eePassphrase)
+            .onChange((val) => {
+              this.e2eePassphrase = val;
+            });
+        })
+        .addButton((btn) =>
+          btn
+            .setButtonText(isUnlocked ? "Re-verify / Unlock" : "Unlock / Initialize")
+            .setCta()
+            .onClick(async () => {
+              if (!this.e2eePassphrase) {
+                new Notice("Enter an E2EE passphrase first.");
+                return;
+              }
+              btn.setDisabled(true);
+              try {
+                const mode = await this.plugin.enableOrUnlockE2ee(
+                  this.e2eePassphrase
+                );
+                this.e2eePassphrase = "";
+                new Notice(
+                  mode === "initialized"
+                    ? "E2EE initialized for this ATProto Space."
+                    : "E2EE unlocked successfully."
+                );
+                this.display();
+              } catch (err) {
+                const msg = err instanceof Error ? err.message : String(err);
+                new Notice(`E2EE unlock failed: ${msg}`);
+              } finally {
+                btn.setDisabled(false);
+              }
+            })
+        );
+
+      new Setting(containerEl)
+        .setName("Remember derived key on this device")
+        .setDesc(
+          "Store derived key bytes locally in this plugin's unsynced data.json so you don't need to unlock on every restart."
+        )
+        .addToggle((toggle) =>
+          toggle.setValue(settings.e2eeRememberKey).onChange(async (val) => {
+            settings.e2eeRememberKey = val;
+            if (!val) {
+              settings.e2eeKeyCache = undefined;
+            } else if (this.plugin.e2eeKeys) {
+              settings.e2eeKeyCache = exportVaultKeysToCache(
+                this.plugin.e2eeKeys
+              );
+            }
+            await this.plugin.saveSettings();
+          })
+        );
+
+      if (isUnlocked) {
+        new Setting(containerEl)
+          .setName("Lock vault encryption")
+          .setDesc("Clear the unlocked key from memory (and local device cache).")
+          .addButton((btn) =>
+            btn
+              .setButtonText("Lock Now")
+              .setWarning()
+              .onClick(async () => {
+                await this.plugin.lockE2ee(true);
+                new Notice("Vault E2EE locked.");
+                this.display();
+              })
+          );
+      }
+    }
   }
 
   private renderSyncBehaviorSection(containerEl: HTMLElement): void {

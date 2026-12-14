@@ -1,8 +1,14 @@
 import { Notice, normalizePath } from "obsidian";
-import { decodeRecordToBytes, sha256Hex } from "../atproto/recordCodec";
+import {
+  decodeFileRecordMeta,
+  decodeFolderRecordMeta,
+  decodeRecordToBytes,
+  sha256Hex
+} from "../atproto/recordCodec";
 import {
   FILE_COLLECTION_NSID,
   FOLDER_COLLECTION_NSID,
+  META_COLLECTION_NSID,
   SyncedItemMeta,
   VaultFileRecord,
   VaultFolderRecord,
@@ -16,7 +22,8 @@ import {
   collectLocalVaultPaths,
   ensureResolvedSpace,
   existsLocally,
-  readLocalFileBytes
+  readLocalFileBytes,
+  resolveActiveE2eeKeys
 } from "./helpers";
 import {
   batchAsync,
@@ -56,6 +63,7 @@ export async function reset(
 
   try {
     await ensureResolvedSpace(ctx);
+    const e2ee = await resolveActiveE2eeKeys(ctx);
 
     const entries = await ctx.space.listRecords<VaultSpaceRecord>();
     const latestCommit = await ctx.space.getLatestCommit();
@@ -75,6 +83,9 @@ export async function reset(
     const newSyncedIndex: Record<string, SyncedItemMeta> = {};
 
     for (const entry of entries) {
+      if (entry.collection === META_COLLECTION_NSID) {
+        continue;
+      }
       let value = entry.value;
       let cid = entry.cid;
       if (!value) {
@@ -87,17 +98,28 @@ export async function reset(
         cid = fetched.cid;
       }
 
-      const normPath = normalizePath(value.path);
-      if (shouldIgnorePath(normPath, ignorePatterns, configDir, syncConfigFiles)) {
-        continue;
-      }
-
       if (entry.collection === FOLDER_COLLECTION_NSID) {
-        const record = value as VaultFolderRecord;
+        const record = await decodeFolderRecordMeta(
+          value as VaultFolderRecord,
+          entry.rkey,
+          e2ee
+        );
+        const normPath = normalizePath(record.path);
+        if (shouldIgnorePath(normPath, ignorePatterns, configDir, syncConfigFiles)) {
+          continue;
+        }
         remoteFolders.set(normPath, { rkey: entry.rkey, cid, record });
         newSyncedIndex[entry.rkey] = buildFolderSyncedMeta(entry.rkey, cid, record);
       } else if (entry.collection === FILE_COLLECTION_NSID) {
-        const record = value as VaultFileRecord;
+        const record = await decodeFileRecordMeta(
+          value as VaultFileRecord,
+          entry.rkey,
+          e2ee
+        );
+        const normPath = normalizePath(record.path);
+        if (shouldIgnorePath(normPath, ignorePatterns, configDir, syncConfigFiles)) {
+          continue;
+        }
         remoteFiles.set(normPath, { rkey: entry.rkey, cid, record });
         newSyncedIndex[entry.rkey] = buildFileSyncedMeta(entry.rkey, cid, record);
       }
@@ -146,7 +168,7 @@ export async function reset(
     let restored = 0;
 
     await batchAsync(
-      fileItems.map(([filePath, { record }]) => async () => {
+      fileItems.map(([filePath, { rkey, record }]) => async () => {
         const localData = await readLocalFileBytes(ctx, filePath);
         let needsWrite = true;
 
@@ -158,8 +180,10 @@ export async function reset(
         }
 
         if (needsWrite) {
-          const bytes = await decodeRecordToBytes(record, (blobCid) =>
-            ctx.space.getBlob(blobCid)
+          const bytes = await decodeRecordToBytes(
+            record,
+            (blobCid) => ctx.space.getBlob(blobCid),
+            { rkey, e2ee }
           );
           await ctx.upsertFile(filePath, bytes, record.mtime);
         }

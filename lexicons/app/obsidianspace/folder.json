@@ -16,7 +16,11 @@
           "path": {
             "type": "string",
             "maxLength": 4096,
-            "description": "Normalized vault-relative folder path using forward slashes."
+            "description": "Normalized vault-relative folder path using forward slashes (empty when E2EE is enabled)."
+          },
+          "encryptedMeta": {
+            "type": "string",
+            "description": "Base64url-encoded AES-256-GCM envelope (IV || ciphertext) of folder metadata when E2EE is enabled."
           },
           "isConfig": {
             "type": "boolean",
