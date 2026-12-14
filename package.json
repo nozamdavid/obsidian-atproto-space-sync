@@ -1,6 +1,6 @@
 {
   "name": "obsidian-atproto-space-sync",
-  "version": "0.1.6",
+  "version": "0.1.7",
   "description": "Sync your Obsidian vault to an AT Protocol Space (com.atproto.space.*).",
   "main": "main.js",
   "type": "module",
