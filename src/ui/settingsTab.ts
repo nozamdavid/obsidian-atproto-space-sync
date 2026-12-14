@@ -619,7 +619,7 @@ export class AtprotoSpaceSyncSettingTab extends PluginSettingTab {
         items: [
           {
             name: "Auto-push changes",
-            desc: "Automatically push local changes after a short debounce delay.",
+            desc: "Automatically push local changes after you stop typing, switch or close an edited note, or leave Obsidian.",
             render: (setting) => {
               setting.addToggle((toggle) =>
                 toggle.setValue(settings.autoPush).onChange(async (val) => {

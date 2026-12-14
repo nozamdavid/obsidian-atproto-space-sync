@@ -80,6 +80,9 @@ export default class AtprotoSpaceSyncPlugin
   private statusBarEl: HTMLElement | null = null;
   private settingTab: AtprotoSpaceSyncSettingTab | null = null;
   private autoPushTimer: number | null = null;
+  private leafFlushTimer: number | null = null;
+  private lastActiveFilePath: string | null = null;
+  private readonly dirtyEditorPaths = new Set<string>();
   private activeLoopbackSession: LoopbackCallbackSession | null = null;
   private scheduler: AdaptiveSyncScheduler | null = null;
   private readonly suppressedPaths = new Set<string>();
@@ -267,6 +270,12 @@ export default class AtprotoSpaceSyncPlugin
       window.clearTimeout(this.autoPushTimer);
       this.autoPushTimer = null;
     }
+    if (this.leafFlushTimer !== null) {
+      window.clearTimeout(this.leafFlushTimer);
+      this.leafFlushTimer = null;
+    }
+    this.dirtyEditorPaths.clear();
+    this.lastActiveFilePath = null;
     this.scheduler?.stop();
     this.scheduler = null;
     if (this.activeLoopbackSession) {
@@ -545,6 +554,36 @@ export default class AtprotoSpaceSyncPlugin
     );
   }
 
+  private canAutoPushNow(): boolean {
+    return (
+      this.settings.autoPush &&
+      !this.syncing &&
+      this.auth?.isAuthenticated() &&
+      !(this.settings.e2eeEnabled && !this.e2eeKeys) &&
+      Object.keys(this.settings.operations).length > 0
+    );
+  }
+
+  private async flushAutoPush(reason: string): Promise<void> {
+    if (this.autoPushTimer !== null) {
+      window.clearTimeout(this.autoPushTimer);
+      this.autoPushTimer = null;
+    }
+    if (this.leafFlushTimer !== null) {
+      window.clearTimeout(this.leafFlushTimer);
+      this.leafFlushTimer = null;
+    }
+    if (!this.canAutoPushNow()) {
+      return;
+    }
+    this.dirtyEditorPaths.clear();
+    try {
+      await push(this, { skipConfirmation: true });
+    } catch (err) {
+      console.error(`[ATProto Sync] ${reason} flush failed:`, err);
+    }
+  }
+
   scheduleAutoPush(): void {
     if (this.autoPushTimer !== null) {
       window.clearTimeout(this.autoPushTimer);
@@ -553,18 +592,15 @@ export default class AtprotoSpaceSyncPlugin
     if (
       !this.settings.autoPush ||
       !this.auth?.isAuthenticated() ||
-      Object.keys(this.settings.operations).length === 0
+      (Object.keys(this.settings.operations).length === 0 &&
+        this.dirtyEditorPaths.size === 0)
     ) {
       return;
     }
     const delayMs = Math.max(5, this.settings.autoPushDelaySeconds || 10) * 1000;
     this.autoPushTimer = window.setTimeout(() => {
       this.autoPushTimer = null;
-      if (!this.syncing && Object.keys(this.settings.operations).length > 0) {
-        void push(this, { skipConfirmation: true }).catch((err) => {
-          console.error("[ATProto Sync] Auto-push failed:", err);
-        });
-      }
+      void this.flushAutoPush("Auto-push");
     }, delayMs);
   }
 
@@ -749,20 +785,98 @@ export default class AtprotoSpaceSyncPlugin
     this.scheduler.start();
 
     const flushOnBlur = () => {
-      if (
-        !this.settings.adaptivePolling ||
-        !this.settings.autoPush ||
-        this.syncing ||
-        !this.auth.isAuthenticated() ||
-        (this.settings.e2eeEnabled && !this.e2eeKeys) ||
-        Object.keys(this.settings.operations).length === 0
-      ) {
+      if (!this.settings.autoPush) {
         return;
       }
-      void push(this, { skipConfirmation: true }).catch((err) => {
-        console.error("[ATProto Sync] Blur flush failed:", err);
-      });
+      if (
+        Object.keys(this.settings.operations).length === 0 &&
+        this.dirtyEditorPaths.size > 0
+      ) {
+        if (this.leafFlushTimer !== null) {
+          window.clearTimeout(this.leafFlushTimer);
+        }
+        this.leafFlushTimer = window.setTimeout(() => {
+          this.leafFlushTimer = null;
+          void this.flushAutoPush("Blur");
+        }, 350);
+        return;
+      }
+      void this.flushAutoPush("Blur");
     };
+
+    const scheduleFlushAfterLeavingNote = () => {
+      const activeFile = this.app.workspace.getActiveFile();
+      const currentPath = activeFile ? normalizePath(activeFile.path) : null;
+      const prevPath = this.lastActiveFilePath;
+      this.lastActiveFilePath = currentPath;
+
+      if (!prevPath || prevPath === currentPath || !this.settings.autoPush) {
+        return;
+      }
+      const prevWasEdited =
+        Object.prototype.hasOwnProperty.call(this.settings.operations, prevPath) ||
+        this.dirtyEditorPaths.has(prevPath);
+      if (!prevWasEdited) {
+        return;
+      }
+      if (this.leafFlushTimer !== null) {
+        window.clearTimeout(this.leafFlushTimer);
+      }
+      this.leafFlushTimer = window.setTimeout(() => {
+        this.leafFlushTimer = null;
+        void this.flushAutoPush("Note switch/close");
+      }, 350);
+    };
+
+    const initialActive = this.app.workspace.getActiveFile();
+    this.lastActiveFilePath = initialActive
+      ? normalizePath(initialActive.path)
+      : null;
+
+    this.registerEvent(
+      this.app.workspace.on("editor-change", (_editor, info) => {
+        const filePath = info.file ? normalizePath(info.file.path) : null;
+        if (filePath) {
+          this.dirtyEditorPaths.add(filePath);
+          this.lastActiveFilePath = filePath;
+        }
+        if (this.settings.autoPush) {
+          this.scheduleAutoPush();
+        }
+      })
+    );
+
+    this.registerEvent(
+      this.app.workspace.on("active-leaf-change", scheduleFlushAfterLeavingNote)
+    );
+    this.registerEvent(
+      this.app.workspace.on("layout-change", scheduleFlushAfterLeavingNote)
+    );
+    this.registerEvent(
+      this.app.workspace.on("quit", (tasks) => {
+        if (
+          !this.settings.autoPush ||
+          !this.auth.isAuthenticated() ||
+          (this.settings.e2eeEnabled && !this.e2eeKeys)
+        ) {
+          return;
+        }
+        if (
+          Object.keys(this.settings.operations).length > 0 ||
+          this.dirtyEditorPaths.size > 0
+        ) {
+          tasks.add(async () => {
+            if (
+              Object.keys(this.settings.operations).length === 0 &&
+              this.dirtyEditorPaths.size > 0
+            ) {
+              await new Promise((resolve) => window.setTimeout(resolve, 250));
+            }
+            await this.flushAutoPush("Quit");
+          });
+        }
+      })
+    );
 
     const pullOnFocus = () => {
       if (
