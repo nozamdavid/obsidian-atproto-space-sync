@@ -78,6 +78,7 @@ export default class AtprotoSpaceSyncPlugin
 
   private ribbonIconEl: HTMLElement | null = null;
   private statusBarEl: HTMLElement | null = null;
+  private settingTab: AtprotoSpaceSyncSettingTab | null = null;
   private autoPushTimer: number | null = null;
   private activeLoopbackSession: LoopbackCallbackSession | null = null;
   private scheduler: AdaptiveSyncScheduler | null = null;
@@ -112,7 +113,8 @@ export default class AtprotoSpaceSyncPlugin
     );
     this.space = new AtprotoSpaceClient(this.auth);
 
-    this.addSettingTab(new AtprotoSpaceSyncSettingTab(this.app, this));
+    this.settingTab = new AtprotoSpaceSyncSettingTab(this.app, this);
+    this.addSettingTab(this.settingTab);
 
     this.registerObsidianProtocolHandler(
       "atproto-space-sync",
@@ -133,6 +135,7 @@ export default class AtprotoSpaceSyncPlugin
           await this.auth.completeOAuthCallback({ code, state, iss });
           await this.saveSettings();
           this.updateStatusBar();
+          this.settingTab?.onAuthStateChanged();
           new Notice("Signed in to ATProto successfully.");
         } catch (err) {
           const msg = err instanceof Error ? err.message : String(err);

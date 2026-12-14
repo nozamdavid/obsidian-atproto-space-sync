@@ -53,6 +53,15 @@ export class AtprotoSpaceSyncSettingTab extends PluginSettingTab {
     this.plugin = plugin;
   }
 
+  onAuthStateChanged(): void {
+    if (!this.plugin.settings.pendingOAuth) {
+      this.lastAuthorizeUrl = "";
+    }
+    if (this.containerEl.isConnected) {
+      this.update();
+    }
+  }
+
   getSettingDefinitions(): SettingDefinitionItem[] {
     const { settings, auth, space } = this.plugin;
     const defaultKey = sanitizeSpaceKey(this.app.vault.getName());
@@ -238,7 +247,10 @@ export class AtprotoSpaceSyncSettingTab extends PluginSettingTab {
                         if (shouldUseLoopback) {
                           const res = await this.plugin.startDesktopLoopbackOAuth(
                             handleOrDid,
-                            () => this.update()
+                            () => {
+                              this.lastAuthorizeUrl = "";
+                              this.update();
+                            }
                           );
                           authorizeUrl = res.authorizeUrl;
                         } else {
@@ -281,6 +293,7 @@ export class AtprotoSpaceSyncSettingTab extends PluginSettingTab {
                 .addButton((btn) =>
                   btn.setButtonText("Complete OAuth manually").onClick(() => {
                     new OAuthCallbackModal(this.app, this.plugin, () => {
+                      this.lastAuthorizeUrl = "";
                       this.update();
                     }).open();
                   })
@@ -290,7 +303,10 @@ export class AtprotoSpaceSyncSettingTab extends PluginSettingTab {
           {
             name: "Authorization link",
             searchable: false,
-            visible: () => isOAuth() && Boolean(this.lastAuthorizeUrl),
+            visible: () =>
+              isOAuth() &&
+              Boolean(this.lastAuthorizeUrl) &&
+              Boolean(settings.pendingOAuth),
             render: (setting) => {
               setting.settingEl.empty();
               const linkBox = setting.settingEl.createDiv({
@@ -384,6 +400,7 @@ export class AtprotoSpaceSyncSettingTab extends PluginSettingTab {
                       this.plugin.e2eeKeys = null;
                       this.pdsPassword = "";
                       this.e2eePassphrase = "";
+                      this.lastAuthorizeUrl = "";
                       await this.plugin.saveSettings();
                       this.plugin.updateStatusBar();
                       new Notice("Signed out of ATProto.");
