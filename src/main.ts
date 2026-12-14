@@ -146,7 +146,7 @@ export default class AtprotoSpaceSyncPlugin
 
     this.ribbonIconEl = this.addRibbonIcon(
       "refresh-cw",
-      "ATProto Space Sync",
+      "ATProto Sync",
       () => {
         void this.runFullSync();
       }
@@ -255,7 +255,7 @@ export default class AtprotoSpaceSyncPlugin
             });
           })
           .catch((err) => {
-            console.warn("[ATProto Space Sync] Quiet startup pull failed:", err);
+            console.warn("[ATProto Sync] Quiet startup pull failed:", err);
           });
       }
     });
@@ -520,7 +520,7 @@ export default class AtprotoSpaceSyncPlugin
       this.autoPushTimer = null;
       if (!this.syncing && Object.keys(this.settings.operations).length > 0) {
         void push(this, { skipConfirmation: true }).catch((err) => {
-          console.warn("[ATProto Space Sync] Auto-push failed:", err);
+          console.warn("[ATProto Sync] Auto-push failed:", err);
         });
       }
     }, delayMs);
@@ -673,7 +673,7 @@ export default class AtprotoSpaceSyncPlugin
           )
           .catch((err) => {
             console.warn(
-              "[ATProto Space Sync] Lazy attachment load failed:",
+              "[ATProto Sync] Lazy attachment load failed:",
               err
             );
           });
@@ -718,7 +718,7 @@ export default class AtprotoSpaceSyncPlugin
         return;
       }
       void push(this, { skipConfirmation: true }).catch((err) => {
-        console.warn("[ATProto Space Sync] Blur flush failed:", err);
+        console.warn("[ATProto Sync] Blur flush failed:", err);
       });
     };
 
@@ -736,7 +736,7 @@ export default class AtprotoSpaceSyncPlugin
         silenceNotices: true,
         onChangesDetected: () => this.scheduler?.notifyActivity()
       }).catch((err) => {
-        console.warn("[ATProto Space Sync] Focus pull failed:", err);
+        console.warn("[ATProto Sync] Focus pull failed:", err);
       });
     };
 

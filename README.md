@@ -1,4 +1,4 @@
-# Obsidian ATProto Space Sync
+# Obsidian ATProto Sync
 
 Sync your Obsidian vault privately across desktop and mobile devices using **AT Protocol Spaces** (`com.atproto.space.*`) on your own Personal Data Server (PDS).
 
@@ -61,4 +61,4 @@ Manual desktop install:
 
 1. Run `npm run build`.
 2. Copy `main.js`, `manifest.json`, and `styles.css` into `<your-vault>/.obsidian/plugins/atproto-space-sync/`.
-3. Enable **ATProto Space Sync** in Obsidian Settings → Community Plugins.
+3. Enable **ATProto Sync** in Obsidian Settings → Community Plugins.

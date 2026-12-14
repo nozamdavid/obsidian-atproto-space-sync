@@ -1,6 +1,6 @@
-# Installing ATProto Space Sync (Desktop, iOS & Android)
+# Installing ATProto Sync (Desktop, iOS & Android)
 
-ATProto Space Sync is cross-platform (`isDesktopOnly: false`) and can be installed on macOS, Windows, Linux, iOS, and Android via **BRAT** (Beta Reviewers Auto-update Tester).
+ATProto Sync is cross-platform (`isDesktopOnly: false`) and can be installed on macOS, Windows, Linux, iOS, and Android via **BRAT** (Beta Reviewers Auto-update Tester).
 
 ## 1. Deploy the OAuth callback site to wisp.place (needed for mobile OAuth)
 
@@ -35,7 +35,7 @@ curl -sI https://atproto-sync-obsidian.wisp.place/oauth/callback.html
 > **Using a different handle, site name, or custom domain?**
 > 1. Update `client_id`, `client_uri`, and `redirect_uris` in `oauth-site/oauth/client-metadata.json` to match your exact HTTPS URL.
 > 2. Re-deploy `oauth-site/` with `wispctl`.
-> 3. In Obsidian → **Settings → ATProto Space Sync**, paste your `client-metadata.json` URL into **OAuth client ID** (the sibling `callback.html` redirect URI is derived automatically).
+> 3. In Obsidian → **Settings → ATProto Sync**, paste your `client-metadata.json` URL into **OAuth client ID** (the sibling `callback.html` redirect URI is derived automatically).
 
 ## 2. Publish a GitHub Release for BRAT
 
@@ -55,11 +55,11 @@ git push origin 0.1.0
 1. In Obsidian, open **Settings → Community plugins → Browse**, install and enable **BRAT** (`TfTHacker/obsidian42-brat`).
 2. Open **Settings → BRAT → Add Beta plugin**.
 3. Enter your GitHub repository URL (e.g. `https://github.com/nozamdavid/obsidian-atproto-space-sync`) and tap **Add Plugin**.
-4. Go to **Settings → Community plugins** and enable **ATProto Space Sync**.
+4. Go to **Settings → Community plugins** and enable **ATProto Sync**.
 
 ## 4. Sign in & Sync
 
-1. Open **Settings → ATProto Space Sync**.
+1. Open **Settings → ATProto Sync**.
 2. Enter your ATProto handle (e.g. `noz.am` or `alice.bsky.social`).
 3. Leave **OAuth client ID** blank:
    - **Desktop**: automatically starts a temporary `127.0.0.1` loopback server and completes OAuth in the background.

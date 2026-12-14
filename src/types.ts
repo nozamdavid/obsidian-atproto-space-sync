@@ -1,5 +1,5 @@
 /**
- * Shared types, constants, and module contracts for ATProto Space Sync.
+ * Shared types, constants, and module contracts for ATProto Sync.
  */
 
 export const SPACE_TYPE_NSID = "app.obsidianspace.vault";
