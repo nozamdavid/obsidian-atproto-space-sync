@@ -139,7 +139,7 @@ describe("OAuth", () => {
     metadata();
     const { authorizeUrl, pending } = await auth.startOAuthFlow({ ...login, spaceType: "app.test.vault" });
     const query = new URL(authorizeUrl).searchParams;
-    expect(query.get("scope")).toBe("atproto space:app.test.vault?skey=*&action=read_self&action=create&action=update&action=delete&manage=create&manage=update blob:*/*");
+    expect(query.get("scope")).toBe("atproto space:app.test.vault?skey=*&collection=app.obsidianspace.file&collection=app.obsidianspace.folder&action=read_self&action=create&action=update&action=delete&manage=create&manage=update blob:*/*");
     expect(query.get("state")).toBe(pending.state);
     expect(query.get("code_challenge_method")).toBe("S256");
     settings = structuredClone(settings);

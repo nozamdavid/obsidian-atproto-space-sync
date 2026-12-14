@@ -1,5 +1,6 @@
 import {
-  AtprotoError, DEFAULT_OAUTH_REDIRECT_URI, SPACE_TYPE_NSID, type AtprotoAuthManagerInterface, type DpopKeyPairJwk,
+  AtprotoError, DEFAULT_OAUTH_REDIRECT_URI, FILE_COLLECTION_NSID, FOLDER_COLLECTION_NSID,
+  SPACE_TYPE_NSID, type AtprotoAuthManagerInterface, type DpopKeyPairJwk,
   type OAuthSession, type PdsSession, type PendingOAuthState, type PluginSettings
 } from "../types";
 import { isLoopbackClientId } from "./loopbackServer";
@@ -165,7 +166,9 @@ export class AtprotoAuthManager implements AtprotoAuthManagerInterface {
   }
 
   buildSpaceScope(spaceType = SPACE_TYPE_NSID): string {
-    return `atproto space:${spaceType}?skey=*&action=read_self&action=create&action=update&action=delete&manage=create&manage=update blob:*/*`;
+    // Explicitly list collections so the OAuth server does not require resolving an
+    // external DNS space-type Lexicon declaration just to infer write collections.
+    return `atproto space:${spaceType}?skey=*&collection=${FILE_COLLECTION_NSID}&collection=${FOLDER_COLLECTION_NSID}&action=read_self&action=create&action=update&action=delete&manage=create&manage=update blob:*/*`;
   }
 
   async startOAuthFlow({ handleOrDid, clientId, redirectUri, spaceType }: {

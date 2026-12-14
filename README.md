@@ -30,7 +30,7 @@ Inspired by the official Obsidian community plugin [`richardx366/Obsidian-Google
 
 1. **OAuth 2.0 (PKCE + DPoP) — Recommended**:
    - Requests granular space scopes:
-     `atproto space:app.obsidianspace.vault?skey=*&action=read_self&action=create&action=update&action=delete&manage=create&manage=update blob:*/*`
+     `atproto space:app.obsidianspace.vault?skey=*&collection=app.obsidianspace.file&collection=app.obsidianspace.folder&action=read_self&action=create&action=update&action=delete&manage=create&manage=update blob:*/*`
    - Generates a persistent P-256 DPoP keypair via Web Crypto, supports Pushed Authorization Requests (PAR) and `use_dpop_nonce` retries, and handles callbacks via `obsidian://atproto-space-sync` (or manual callback paste on restricted mobile environments).
 2. **PDS Session (Handle + Password) — Fallback / Self-Hosted Dev PDS**:
    - Authenticates via `com.atproto.server.createSession` and refreshes with `com.atproto.server.refreshSession`. (Note: per ATProto Spaces spec, PDSes do not accept app passwords for space endpoints; OAuth is strongly recommended for production accounts.)
