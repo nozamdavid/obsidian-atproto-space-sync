@@ -1,6 +1,6 @@
 {
   "client_id": "https://atproto-sync-obsidian.wisp.place/oauth/client-metadata.json",
-  "client_name": "ATProto Sync for Obsidian",
+  "client_name": "ATProto Spaces Sync for Obsidian",
   "client_uri": "https://atproto-sync-obsidian.wisp.place",
   "redirect_uris": [
     "https://atproto-sync-obsidian.wisp.place/oauth/callback.html"

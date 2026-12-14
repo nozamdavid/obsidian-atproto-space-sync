@@ -1,6 +1,6 @@
-# Installing ATProto Sync (Desktop, iOS & Android)
+# Installing ATProto Spaces Sync (Desktop, iOS & Android)
 
-ATProto Sync is cross-platform (`isDesktopOnly: false`) and can be installed on macOS, Windows, Linux, iOS, and Android via **BRAT** (Beta Reviewers Auto-update Tester).
+ATProto Spaces Sync is cross-platform (`isDesktopOnly: false`) and can be installed on macOS, Windows, Linux, iOS, and Android via **BRAT** (Beta Reviewers Auto-update Tester).
 
 ## 1. Deploy the OAuth callback site to wisp.place (needed for mobile OAuth)
 
@@ -53,11 +53,11 @@ git push origin 0.1.0
 1. In Obsidian, open **Settings → Community plugins → Browse**, install and enable **BRAT** (`TfTHacker/obsidian42-brat`).
 2. Open **Settings → BRAT → Add Beta plugin**.
 3. Enter your GitHub repository URL (e.g. `https://github.com/nozamdavid/obsidian-atproto-space-sync`) and tap **Add Plugin**.
-4. Go to **Settings → Community plugins** and enable **ATProto Sync**.
+4. Go to **Settings → Community plugins** and enable **ATProto Spaces Sync**.
 
 ## 4. Sign in & Sync
 
-1. Open **Settings → ATProto Sync**.
+1. Open **Settings → ATProto Spaces Sync**.
 2. Enter your ATProto handle (e.g. `noz.am` or `alice.bsky.social`).
 3. Tap **Sign in with ATProto**:
    - **Desktop**: automatically starts a temporary `127.0.0.1` loopback server and completes OAuth in the background.

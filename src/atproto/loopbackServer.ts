@@ -178,7 +178,7 @@ export async function startLoopbackCallbackServer(options?: {
     res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
     res.end(
       renderHtmlPage(
-        "Signed in to ATProto Sync",
+        "Signed in to ATProto Spaces Sync",
         "Authorization succeeded! You can close this browser tab and return to Obsidian.",
         true
       )

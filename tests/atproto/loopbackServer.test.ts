@@ -53,7 +53,7 @@ describe("loopbackServer", () => {
     );
     expect(response.status).toBe(200);
     const html = await response.text();
-    expect(html).toContain("Signed in to ATProto Sync");
+    expect(html).toContain("Signed in to ATProto Spaces Sync");
 
     const result = await callbackPromise;
     expect(result).toEqual({

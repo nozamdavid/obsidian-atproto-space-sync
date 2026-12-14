@@ -1,5 +1,5 @@
 /**
- * Shared types, constants, and module contracts for ATProto Sync.
+ * Shared types, constants, and module contracts for ATProto Spaces Sync.
  */
 
 export const SPACE_TYPE_NSID = "am.noz.obsidian-atproto-sync.vault";

@@ -143,7 +143,7 @@ export async function resolveActiveE2eeKeys(
     return imported;
   }
   throw new Error(
-    "End-to-end encryption is locked. Open Settings → ATProto Sync and enter your passphrase to unlock."
+    "End-to-end encryption is locked. Open Settings → ATProto Spaces Sync and enter your passphrase to unlock."
   );
 }
 

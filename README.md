@@ -1,4 +1,4 @@
-# ATProto Sync
+# ATProto Spaces Sync
 
 Sync your Obsidian vault privately across desktop and mobile devices using **AT Protocol Spaces** (`com.atproto.space.*`) on your own Personal Data Server (PDS).
 
@@ -8,15 +8,15 @@ Sync your Obsidian vault privately across desktop and mobile devices using **AT 
 1. In Obsidian, open **Settings → Community plugins → Browse**, install and enable **BRAT**.
 2. Open **Settings → BRAT → Add Beta plugin**.
 3. Enter `https://github.com/nozamdavid/obsidian-atproto-space-sync` and click **Add Plugin**.
-4. Go to **Settings → Community plugins** and enable **ATProto Sync**.
+4. Go to **Settings → Community plugins** and enable **ATProto Spaces Sync**.
 
 ### Manual Install (Desktop)
 1. Download `main.js`, `manifest.json`, and `styles.css` from the [latest release](https://github.com/nozamdavid/obsidian-atproto-space-sync/releases/latest) (or run `npm run build`).
 2. Copy those files into `<your-vault>/.obsidian/plugins/atproto-space-sync/`.
-3. Enable **ATProto Sync** in **Settings → Community plugins**.
+3. Enable **ATProto Spaces Sync** in **Settings → Community plugins**.
 
 ### Getting Started
-1. Open **Settings → ATProto Sync**, enter your ATProto handle (e.g. `alice.bsky.social`), and click **Sign in with ATProto**.
+1. Open **Settings → ATProto Spaces Sync**, enter your ATProto handle (e.g. `alice.bsky.social`), and click **Sign in with ATProto**.
    - If your vault's ATProto Space already exists and is encrypted, you'll be prompted for your passphrase and synced automatically.
    - If it exists and is unencrypted, it will pull automatically.
    - For a new vault, click **Create / verify Space** and run **Sync now** (auto-push is enabled by default with a 10s debounce and flushes when you switch/close edited notes or leave Obsidian).

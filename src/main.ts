@@ -150,7 +150,7 @@ export default class AtprotoSpaceSyncPlugin
 
     this.ribbonIconEl = this.addRibbonIcon(
       "refresh-cw",
-      "ATProto Sync",
+      "ATProto Spaces Sync",
       () => {
         void this.runFullSync();
       }
@@ -258,7 +258,7 @@ export default class AtprotoSpaceSyncPlugin
               onChangesDetected: () => this.scheduler?.notifyActivity()
             });
           } catch (err) {
-            console.error("[ATProto Sync] Quiet startup pull failed:", err);
+            console.error("[ATProto Spaces Sync] Quiet startup pull failed:", err);
           }
         })();
       }
@@ -372,7 +372,7 @@ export default class AtprotoSpaceSyncPlugin
         }
       });
     } catch (err) {
-      console.error("[ATProto Sync] Post-sign-in Space check failed:", err);
+      console.error("[ATProto Spaces Sync] Post-sign-in Space check failed:", err);
     }
   }
 
@@ -580,7 +580,7 @@ export default class AtprotoSpaceSyncPlugin
     try {
       await push(this, { skipConfirmation: true });
     } catch (err) {
-      console.error(`[ATProto Sync] ${reason} flush failed:`, err);
+      console.error(`[ATProto Spaces Sync] ${reason} flush failed:`, err);
     }
   }
 
@@ -751,7 +751,7 @@ export default class AtprotoSpaceSyncPlugin
           )
           .catch((err) => {
             console.error(
-              "[ATProto Sync] Lazy attachment load failed:",
+              "[ATProto Spaces Sync] Lazy attachment load failed:",
               err
             );
           });
@@ -892,7 +892,7 @@ export default class AtprotoSpaceSyncPlugin
         silenceNotices: true,
         onChangesDetected: () => this.scheduler?.notifyActivity()
       }).catch((err) => {
-        console.error("[ATProto Sync] Focus pull failed:", err);
+        console.error("[ATProto Spaces Sync] Focus pull failed:", err);
       });
     };
 
