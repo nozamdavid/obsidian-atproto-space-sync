@@ -5,12 +5,8 @@ import {
   PluginSettingTab,
   type SettingDefinitionItem
 } from "obsidian";
-import { resolveHostedOAuthConfig } from "../atproto/auth";
 import { exportVaultKeysToCache } from "../atproto/e2ee";
-import {
-  isLoopbackClientId,
-  isLoopbackServerSupported
-} from "../atproto/loopbackServer";
+import { isLoopbackServerSupported } from "../atproto/loopbackServer";
 import { buildSpaceUri, sanitizeSpaceKey } from "../atproto/recordCodec";
 import { SyncPluginContext } from "../sync/context";
 import { materializeAllDeferred } from "../sync/materialize";
@@ -25,6 +21,7 @@ import {
   AuthMode,
   ConflictStrategy,
   DEFAULT_HOSTED_OAUTH_CLIENT_ID,
+  DEFAULT_HOSTED_OAUTH_REDIRECT_URI,
   SPACE_TYPE_NSID
 } from "../types";
 import { ConfirmE2eeMigrationModal, OAuthCallbackModal } from "./modals";
@@ -68,12 +65,6 @@ export class AtprotoSpaceSyncSettingTab extends PluginSettingTab {
     const loopbackAvailable = isLoopbackServerSupported();
 
     const isOAuth = () => settings.authMode === "oauth";
-    const isUsingLoopback = () => {
-      const custom = isLoopbackClientId(settings.oauthClientId)
-        ? ""
-        : settings.oauthClientId.trim();
-      return loopbackAvailable && !custom;
-    };
 
     return [
       {
@@ -161,64 +152,10 @@ export class AtprotoSpaceSyncSettingTab extends PluginSettingTab {
             }
           },
           {
-            name: "OAuth client ID (optional)",
-            desc: loopbackAvailable
-              ? "Leave blank on desktop for automatic localhost loopback OAuth. Enter a hosted HTTPS client-metadata.json URL to use a hosted client."
-              : `Leave blank to use the default hosted wisp.place client (${DEFAULT_HOSTED_OAUTH_CLIENT_ID}), or enter your own HTTPS client-metadata.json URL.`,
-            visible: isOAuth,
-            render: (setting) => {
-              const customClientId = isLoopbackClientId(settings.oauthClientId)
-                ? ""
-                : settings.oauthClientId;
-              setting.addText((text) =>
-                text
-                  .setPlaceholder(
-                    loopbackAvailable
-                      ? "Automatic (desktop localhost loopback)"
-                      : DEFAULT_HOSTED_OAUTH_CLIENT_ID
-                  )
-                  .setValue(customClientId)
-                  .onChange(async (val) => {
-                    settings.oauthClientId = val.trim();
-                    await this.plugin.saveSettings();
-                    this.update();
-                  })
-              );
-            }
-          },
-          {
-            name: "OAuth redirect URI (optional)",
-            desc: "HTTPS callback page that bounces back to Obsidian (obsidian://atproto-space-sync). Leave blank to auto-derive callback.html next to your client metadata.",
-            visible: () => isOAuth() && !isUsingLoopback(),
-            render: (setting) => {
-              const resolved = resolveHostedOAuthConfig(
-                settings.oauthClientId,
-                settings.oauthRedirectUri
-              );
-              const displayedRedirect =
-                settings.oauthRedirectUri.trim() === "" ||
-                settings.oauthRedirectUri.startsWith("http://127.0.0.1:") ||
-                settings.oauthRedirectUri.startsWith("http://localhost:") ||
-                settings.oauthRedirectUri.trim() ===
-                  "obsidian://atproto-space-sync"
-                  ? ""
-                  : settings.oauthRedirectUri;
-              setting.addText((text) =>
-                text
-                  .setPlaceholder(resolved.redirectUri)
-                  .setValue(displayedRedirect)
-                  .onChange(async (val) => {
-                    settings.oauthRedirectUri = val.trim();
-                    await this.plugin.saveSettings();
-                  })
-              );
-            }
-          },
-          {
             name: "OAuth sign-in",
             desc: loopbackAvailable
-              ? "Starts a temporary local callback server on desktop (or uses your custom client metadata), opens your browser to authorize, and completes sign-in."
-              : "Opens your browser to authorize via the hosted HTTPS OAuth callback page and returns to Obsidian automatically.",
+              ? "Opens your browser to authorize via a temporary local callback server and completes sign-in automatically."
+              : "Opens your browser to authorize and returns to Obsidian automatically.",
             visible: isOAuth,
             render: (setting) => {
               setting
@@ -233,13 +170,7 @@ export class AtprotoSpaceSyncSettingTab extends PluginSettingTab {
                         return;
                       }
 
-                      const activeCustomClientId = isLoopbackClientId(
-                        settings.oauthClientId
-                      )
-                        ? ""
-                        : settings.oauthClientId.trim();
-                      const shouldUseLoopback =
-                        isLoopbackServerSupported() && !activeCustomClientId;
+                      const shouldUseLoopback = isLoopbackServerSupported();
 
                       btn.setDisabled(true);
                       try {
@@ -254,14 +185,10 @@ export class AtprotoSpaceSyncSettingTab extends PluginSettingTab {
                           );
                           authorizeUrl = res.authorizeUrl;
                         } else {
-                          const hosted = resolveHostedOAuthConfig(
-                            settings.oauthClientId,
-                            settings.oauthRedirectUri
-                          );
                           const res = await auth.startOAuthFlow({
                             handleOrDid,
-                            clientId: hosted.clientId,
-                            redirectUri: hosted.redirectUri,
+                            clientId: DEFAULT_HOSTED_OAUTH_CLIENT_ID,
+                            redirectUri: DEFAULT_HOSTED_OAUTH_REDIRECT_URI,
                             spaceType: settings.spaceType
                           });
                           authorizeUrl = res.authorizeUrl;

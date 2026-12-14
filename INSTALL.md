@@ -32,10 +32,8 @@ curl -sI https://atproto-sync-obsidian.wisp.place/oauth/client-metadata.json
 curl -sI https://atproto-sync-obsidian.wisp.place/oauth/callback.html
 ```
 
-> **Using a different handle, site name, or custom domain?**
-> 1. Update `client_id`, `client_uri`, and `redirect_uris` in `oauth-site/oauth/client-metadata.json` to match your exact HTTPS URL.
-> 2. Re-deploy `oauth-site/` with `wispctl`.
-> 3. In Obsidian → **Settings → ATProto Sync**, paste your `client-metadata.json` URL into **OAuth client ID** (the sibling `callback.html` redirect URI is derived automatically).
+> **Self-hosting on your own handle, site name, or custom domain?**
+> Update `client_id`, `client_uri`, and `redirect_uris` in `oauth-site/oauth/client-metadata.json` and `DEFAULT_HOSTED_OAUTH_*` in `src/types.ts`, re-deploy `oauth-site/` with `wispctl`, and rebuild.
 
 ## 2. Publish a GitHub Release for BRAT
 
@@ -61,7 +59,7 @@ git push origin 0.1.0
 
 1. Open **Settings → ATProto Sync**.
 2. Enter your ATProto handle (e.g. `noz.am` or `alice.bsky.social`).
-3. Leave **OAuth client ID** blank:
+3. Tap **Sign in with ATProto**:
    - **Desktop**: automatically starts a temporary `127.0.0.1` loopback server and completes OAuth in the background.
    - **iOS / Android**: automatically uses `https://atproto-sync-obsidian.wisp.place/oauth/client-metadata.json`, opens Safari/Chrome to authorize, and bounces back into Obsidian via `obsidian://atproto-space-sync`.
    - If your mobile browser does not redirect back automatically, tap **Copy callback URL** on the callback page, return to Obsidian, and tap **Complete OAuth manually**.
