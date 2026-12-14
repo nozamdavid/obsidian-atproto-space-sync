@@ -77,7 +77,7 @@ export class ConfirmUndoModal extends Modal {
   onOpen(): void {
     const { contentEl } = this;
     contentEl.empty();
-    this.setTitle("Undo Local Change");
+    this.setTitle("Undo local change");
 
     const message =
       this.op === "create"
@@ -94,7 +94,7 @@ export class ConfirmUndoModal extends Modal {
       )
       .addButton((btn) =>
         btn
-          .setButtonText("Undo Change")
+          .setButtonText("Undo change")
           .setDestructive()
           .onClick(async () => {
             btn.setDisabled(true);
@@ -190,7 +190,7 @@ export class ConfirmPushModal extends Modal {
   onOpen(): void {
     const { contentEl } = this;
     contentEl.empty();
-    this.setTitle("Push Changes to ATProto Space");
+    this.setTitle("Push changes to ATProto Space");
 
     this.summaryEl = contentEl.createEl("p", {
       cls: "atproto-modal-summary"
@@ -207,7 +207,7 @@ export class ConfirmPushModal extends Modal {
       )
       .addButton((btn) =>
         btn
-          .setButtonText("Push Changes")
+          .setButtonText("Push changes")
           .setCta()
           .onClick(() => {
             this.resolveOnce(true);
@@ -304,7 +304,7 @@ export class ConfirmResetModal extends Modal {
   onOpen(): void {
     const { contentEl } = this;
     contentEl.empty();
-    this.setTitle("Reset Local Vault to ATProto Space");
+    this.setTitle("Reset local vault to ATProto Space");
 
     const callout = contentEl.createDiv({ cls: "atproto-callout is-warning" });
     callout.createEl("p", {
@@ -323,7 +323,7 @@ export class ConfirmResetModal extends Modal {
       )
       .addButton((btn) =>
         btn
-          .setButtonText("Reset Local Vault")
+          .setButtonText("Reset local vault")
           .setDestructive()
           .onClick(() => {
             this.resolveOnce(true);
@@ -360,7 +360,7 @@ export class OAuthCallbackModal extends Modal {
   onOpen(): void {
     const { contentEl } = this;
     contentEl.empty();
-    this.setTitle("Complete ATProto OAuth Sign-In");
+    this.setTitle("Complete ATProto OAuth sign-in");
 
     contentEl.createEl("p", {
       text: "If Obsidian did not automatically open from the browser callback, paste the full callback URL (obsidian://atproto-space-sync?...) or enter the code and state parameters below."
@@ -428,7 +428,7 @@ export class OAuthCallbackModal extends Modal {
       )
       .addButton((btn) =>
         btn
-          .setButtonText("Complete Sign-In")
+          .setButtonText("Complete sign-in")
           .setCta()
           .onClick(async () => {
             const parsed = parseOAuthCallbackInput(this.callbackUrl);
@@ -498,7 +498,7 @@ export class ConfirmE2eeMigrationModal extends Modal {
     contentEl.empty();
 
     if (this.direction === "encrypt") {
-      this.setTitle("Re-encrypt Existing ATProto Space");
+      this.setTitle("Re-encrypt existing ATProto Space");
       const callout = contentEl.createDiv({ cls: "atproto-callout is-info" });
       callout.createEl("p", {
         text: "This will read all unencrypted notes, folders, and attachments in your ATProto Space, re-upload them encrypted with AES-256-GCM under opaque keys, and delete the old plaintext records."
@@ -507,7 +507,7 @@ export class ConfirmE2eeMigrationModal extends Modal {
         text: "Note: For maximum privacy (zero historical plaintext in your PDS operation log), consider switching to a fresh Space Key instead."
       });
     } else {
-      this.setTitle("Decrypt Space & Disable E2EE");
+      this.setTitle("Decrypt Space & disable E2EE");
       const callout = contentEl.createDiv({
         cls: "atproto-callout is-warning"
       });
@@ -530,7 +530,7 @@ export class ConfirmE2eeMigrationModal extends Modal {
         btn.setButtonText(
           this.direction === "encrypt"
             ? "Re-encrypt Space"
-            : "Decrypt & Disable E2EE"
+            : "Decrypt & disable E2EE"
         );
         if (this.direction === "decrypt") {
           btn.setDestructive();

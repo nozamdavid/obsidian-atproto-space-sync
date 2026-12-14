@@ -157,7 +157,7 @@ export default class AtprotoSpaceSyncPlugin
 
     this.addCommand({
       id: "sync",
-      name: "Sync (Pull & Push) with ATProto Space",
+      name: "Sync (pull & push) with ATProto Space",
       callback: () => {
         void this.runFullSync();
       }
@@ -181,7 +181,7 @@ export default class AtprotoSpaceSyncPlugin
 
     this.addCommand({
       id: "full-resync",
-      name: "Full Resync from ATProto Space",
+      name: "Full resync from ATProto Space",
       callback: () => {
         void this.runAction(
           () => pull(this, { forceFullSync: true }),
@@ -245,18 +245,18 @@ export default class AtprotoSpaceSyncPlugin
           this.updateStatusBar();
           return;
         }
-        void this.space
-          .checkConnection()
-          .then((connected) => {
+        void (async () => {
+          try {
+            const connected = await this.space.checkConnection();
             if (!connected) return;
-            return pull(this, {
+            await pull(this, {
               silenceNotices: true,
               onChangesDetected: () => this.scheduler?.notifyActivity()
             });
-          })
-          .catch((err) => {
-            console.warn("[ATProto Sync] Quiet startup pull failed:", err);
-          });
+          } catch (err) {
+            console.error("[ATProto Sync] Quiet startup pull failed:", err);
+          }
+        })();
       }
     });
   }
@@ -520,7 +520,7 @@ export default class AtprotoSpaceSyncPlugin
       this.autoPushTimer = null;
       if (!this.syncing && Object.keys(this.settings.operations).length > 0) {
         void push(this, { skipConfirmation: true }).catch((err) => {
-          console.warn("[ATProto Sync] Auto-push failed:", err);
+          console.error("[ATProto Sync] Auto-push failed:", err);
         });
       }
     }, delayMs);
@@ -672,7 +672,7 @@ export default class AtprotoSpaceSyncPlugin
             materializeReferencedAttachments(this, file.path, content)
           )
           .catch((err) => {
-            console.warn(
+            console.error(
               "[ATProto Sync] Lazy attachment load failed:",
               err
             );
@@ -718,7 +718,7 @@ export default class AtprotoSpaceSyncPlugin
         return;
       }
       void push(this, { skipConfirmation: true }).catch((err) => {
-        console.warn("[ATProto Sync] Blur flush failed:", err);
+        console.error("[ATProto Sync] Blur flush failed:", err);
       });
     };
 
@@ -736,7 +736,7 @@ export default class AtprotoSpaceSyncPlugin
         silenceNotices: true,
         onChangesDetected: () => this.scheduler?.notifyActivity()
       }).catch((err) => {
-        console.warn("[ATProto Sync] Focus pull failed:", err);
+        console.error("[ATProto Sync] Focus pull failed:", err);
       });
     };
 
@@ -862,7 +862,7 @@ export default class AtprotoSpaceSyncPlugin
     const writeOpts = mtime !== undefined ? { mtime } : undefined;
     await this.withEchoSuppression(file.path, async () => {
       if (typeof data === "string") {
-        await this.app.vault.modify(file, data, writeOpts);
+        await this.app.vault.process(file, () => data, writeOpts);
       } else {
         await this.app.vault.modifyBinary(
           file,
