@@ -1,0 +1,106 @@
+/* ATProto Space Sync Plugin Styles */
+
+@keyframes atproto-spin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.atproto-sync-spin svg {
+  animation: atproto-spin 1.2s linear infinite;
+}
+
+.atproto-modal-summary {
+  margin-bottom: 0.75rem;
+  color: var(--text-muted);
+}
+
+.atproto-op-list {
+  max-height: 320px;
+  overflow-y: auto;
+  border: 1px solid var(--background-modifier-border);
+  border-radius: var(--radius-s);
+  margin-bottom: 1rem;
+}
+
+.atproto-op-row {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.45rem 0.65rem;
+  border-bottom: 1px solid var(--background-modifier-border);
+}
+
+.atproto-op-row:last-child {
+  border-bottom: none;
+}
+
+.atproto-op-badge {
+  font-size: 0.72rem;
+  font-weight: 600;
+  padding: 0.15rem 0.4rem;
+  border-radius: var(--radius-s);
+  text-transform: uppercase;
+  flex-shrink: 0;
+}
+
+.atproto-op-badge.is-create {
+  background-color: rgba(46, 160, 67, 0.18);
+  color: var(--color-green);
+}
+
+.atproto-op-badge.is-modify {
+  background-color: rgba(210, 153, 34, 0.18);
+  color: var(--color-yellow);
+}
+
+.atproto-op-badge.is-delete {
+  background-color: rgba(248, 81, 73, 0.18);
+  color: var(--color-red);
+}
+
+.atproto-op-path {
+  flex: 1;
+  font-family: var(--font-monospace);
+  font-size: 0.85rem;
+  word-break: break-all;
+}
+
+.atproto-op-undo {
+  flex-shrink: 0;
+}
+
+.atproto-callout {
+  padding: 0.75rem 1rem;
+  border-radius: var(--radius-m);
+  margin-bottom: 1rem;
+  border: 1px solid var(--background-modifier-border);
+  background-color: var(--background-secondary);
+}
+
+.atproto-callout.is-success {
+  border-color: var(--color-green);
+}
+
+.atproto-callout.is-warning {
+  border-color: var(--color-orange);
+}
+
+.atproto-callout.is-info {
+  border-color: var(--interactive-accent);
+}
+
+.atproto-status-summary {
+  padding: 0.5rem 0.75rem;
+  border-radius: var(--radius-s);
+  background-color: var(--background-secondary);
+  color: var(--text-muted);
+  font-size: 0.85rem;
+  margin-bottom: 0.75rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+}

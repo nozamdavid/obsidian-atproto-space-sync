@@ -1,0 +1,602 @@
+import {
+  Notice,
+  Plugin,
+  TAbstractFile,
+  TFile,
+  TFolder,
+  debounce,
+  normalizePath
+} from "obsidian";
+import { AtprotoAuthManager } from "./atproto/auth";
+import { sanitizeSpaceKey } from "./atproto/recordCodec";
+import { AtprotoSpaceClient } from "./atproto/spaceClient";
+import { SyncPluginContext } from "./sync/context";
+import {
+  isConfigPath,
+  recordCreate,
+  recordDelete,
+  recordModify,
+  recordRename,
+  shouldIgnorePath
+} from "./sync/operations";
+import { pull } from "./sync/pull";
+import { push } from "./sync/push";
+import { reset } from "./sync/reset";
+import {
+  AtprotoAuthManagerInterface,
+  AtprotoSpaceClientInterface,
+  DEFAULT_SETTINGS,
+  PluginSettings,
+  SpaceCommit
+} from "./types";
+import { AtprotoSpaceSyncSettingTab } from "./ui/settingsTab";
+
+function toArrayBuffer(data: ArrayBuffer | ArrayBufferView): ArrayBuffer {
+  if (data instanceof ArrayBuffer) {
+    return data;
+  }
+  const copy = new Uint8Array(data.byteLength);
+  copy.set(new Uint8Array(data.buffer, data.byteOffset, data.byteLength));
+  return copy.buffer;
+}
+
+export default class AtprotoSpaceSyncPlugin
+  extends Plugin
+  implements SyncPluginContext
+{
+  settings: PluginSettings = structuredClone(DEFAULT_SETTINGS);
+  auth!: AtprotoAuthManagerInterface;
+  space!: AtprotoSpaceClientInterface;
+  syncing = false;
+
+  private ribbonIconEl: HTMLElement | null = null;
+  private statusBarEl: HTMLElement | null = null;
+  private autoPushTimer: ReturnType<typeof setTimeout> | null = null;
+  private readonly suppressedPaths = new Set<string>();
+  private readonly debouncedSave = debounce(
+    () => {
+      void this.saveSettings();
+    },
+    1000,
+    true
+  );
+
+  async onload(): Promise<void> {
+    await this.loadSettings();
+
+    this.auth = new AtprotoAuthManager(
+      () => this.settings,
+      () => this.saveSettings()
+    );
+    this.space = new AtprotoSpaceClient(this.auth);
+
+    this.addSettingTab(new AtprotoSpaceSyncSettingTab(this.app, this));
+
+    this.registerObsidianProtocolHandler(
+      "atproto-space-sync",
+      async (params) => {
+        const code = params.code?.trim();
+        const state = params.state?.trim();
+        const iss = params.iss?.trim() || undefined;
+        if (!code || !state) {
+          new Notice("ATProto OAuth callback missing code or state.");
+          return;
+        }
+        try {
+          await this.auth.completeOAuthCallback({ code, state, iss });
+          await this.saveSettings();
+          this.updateStatusBar();
+          new Notice("Signed in to ATProto successfully.");
+        } catch (err) {
+          const msg = err instanceof Error ? err.message : String(err);
+          new Notice(`ATProto OAuth sign-in failed: ${msg}`);
+        }
+      }
+    );
+
+    this.ribbonIconEl = this.addRibbonIcon(
+      "refresh-cw",
+      "ATProto Space Sync",
+      () => {
+        void this.runFullSync();
+      }
+    );
+
+    this.statusBarEl = this.addStatusBarItem();
+    this.updateStatusBar();
+
+    this.addCommand({
+      id: "sync",
+      name: "Sync (Pull & Push) with ATProto Space",
+      callback: () => {
+        void this.runFullSync();
+      }
+    });
+
+    this.addCommand({
+      id: "push",
+      name: "Push changes to ATProto Space",
+      callback: () => {
+        void this.runAction(() => push(this), "Push");
+      }
+    });
+
+    this.addCommand({
+      id: "pull",
+      name: "Pull changes from ATProto Space",
+      callback: () => {
+        void this.runAction(() => pull(this), "Pull");
+      }
+    });
+
+    this.addCommand({
+      id: "full-resync",
+      name: "Full Resync from ATProto Space",
+      callback: () => {
+        void this.runAction(
+          () => pull(this, { forceFullSync: true }),
+          "Full Resync"
+        );
+      }
+    });
+
+    this.addCommand({
+      id: "reset",
+      name: "Reset local vault to ATProto Space",
+      callback: () => {
+        void this.runAction(() => reset(this), "Reset");
+      }
+    });
+
+    this.app.workspace.onLayoutReady(() => {
+      this.registerVaultWatchers();
+
+      if (this.auth.isAuthenticated()) {
+        void this.space
+          .checkConnection()
+          .then((connected) => {
+            if (!connected) return;
+            return pull(this, { silenceNotices: true });
+          })
+          .catch((err) => {
+            console.warn("[ATProto Space Sync] Quiet startup pull failed:", err);
+          });
+      }
+    });
+  }
+
+  onunload(): void {
+    if (this.autoPushTimer !== null) {
+      clearTimeout(this.autoPushTimer);
+      this.autoPushTimer = null;
+    }
+    this.debouncedSave.cancel();
+  }
+
+  async loadSettings(): Promise<void> {
+    const raw = (await this.loadData()) as Partial<PluginSettings> | null;
+    this.settings = {
+      ...structuredClone(DEFAULT_SETTINGS),
+      ...(raw ?? {})
+    };
+    this.settings.ignorePatterns = Array.isArray(raw?.ignorePatterns)
+      ? [...raw.ignorePatterns]
+      : [...DEFAULT_SETTINGS.ignorePatterns];
+    this.settings.operations =
+      raw?.operations && typeof raw.operations === "object"
+        ? { ...raw.operations }
+        : {};
+    this.settings.syncedIndex =
+      raw?.syncedIndex && typeof raw.syncedIndex === "object"
+        ? { ...raw.syncedIndex }
+        : {};
+    this.settings.recentConflicts = Array.isArray(raw?.recentConflicts)
+      ? [...raw.recentConflicts]
+      : [];
+
+    if (!this.settings.spaceKey.trim()) {
+      this.settings.spaceKey = sanitizeSpaceKey(this.app.vault.getName());
+    }
+  }
+
+  async saveSettings(): Promise<void> {
+    await this.saveData(this.settings);
+  }
+
+  startSync(): boolean {
+    if (this.syncing) {
+      return false;
+    }
+    this.syncing = true;
+    this.ribbonIconEl?.addClass("atproto-sync-spin");
+    this.updateStatusBar("ATProto: Syncing...");
+    return true;
+  }
+
+  async endSync(syncNotice?: Notice, commit?: SpaceCommit | null): Promise<void> {
+    this.syncing = false;
+    this.ribbonIconEl?.removeClass("atproto-sync-spin");
+    this.settings.lastSyncedAt = Date.now();
+    if (commit) {
+      if (commit.rev) {
+        this.settings.lastRepoRev = commit.rev;
+      }
+      if (typeof commit.data === "string") {
+        this.settings.lastCommitData = commit.data;
+      } else if (commit.data instanceof Uint8Array) {
+        this.settings.lastCommitData = Array.from(commit.data, (b) =>
+          b.toString(16).padStart(2, "0")
+        ).join("");
+      } else if (
+        commit.data &&
+        typeof commit.data === "object" &&
+        "$bytes" in commit.data &&
+        typeof commit.data.$bytes === "string"
+      ) {
+        this.settings.lastCommitData = commit.data.$bytes;
+      }
+    }
+    await this.saveSettings();
+    syncNotice?.hide();
+    this.updateStatusBar();
+  }
+
+  abortSync(syncNotice?: Notice): void {
+    this.syncing = false;
+    this.ribbonIconEl?.removeClass("atproto-sync-spin");
+    syncNotice?.hide();
+    this.updateStatusBar();
+  }
+
+  updateStatusBar(text?: string): void {
+    if (!this.statusBarEl) return;
+    if (text) {
+      this.statusBarEl.setText(text);
+      return;
+    }
+    if (!this.auth?.isAuthenticated()) {
+      this.statusBarEl.setText("ATProto: Signed out");
+      return;
+    }
+    if (this.syncing) {
+      this.statusBarEl.setText("ATProto: Syncing...");
+      return;
+    }
+    const pending = Object.keys(this.settings.operations).length;
+    this.statusBarEl.setText(
+      pending > 0 ? `ATProto: ${pending} pending` : "ATProto: Idle"
+    );
+  }
+
+  scheduleAutoPush(): void {
+    if (this.autoPushTimer !== null) {
+      clearTimeout(this.autoPushTimer);
+      this.autoPushTimer = null;
+    }
+    if (
+      !this.settings.autoPush ||
+      !this.auth?.isAuthenticated() ||
+      Object.keys(this.settings.operations).length === 0
+    ) {
+      return;
+    }
+    const delayMs = Math.max(5, this.settings.autoPushDelaySeconds || 60) * 1000;
+    this.autoPushTimer = setTimeout(() => {
+      this.autoPushTimer = null;
+      if (!this.syncing && Object.keys(this.settings.operations).length > 0) {
+        void push(this, { skipConfirmation: true }).catch((err) => {
+          console.warn("[ATProto Space Sync] Auto-push failed:", err);
+        });
+      }
+    }, delayMs);
+  }
+
+  async runFullSync(): Promise<void> {
+    await this.runAction(async () => {
+      const pulled = await pull(this);
+      if (!pulled) return false;
+      if (Object.keys(this.settings.operations).length > 0) {
+        await push(this, { skipConfirmation: true });
+      } else {
+        new Notice("Vault is up to date with ATProto Space.");
+      }
+      return true;
+    }, "Sync");
+  }
+
+  private async runAction(
+    fn: () => Promise<boolean>,
+    label: string
+  ): Promise<void> {
+    try {
+      await fn();
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      new Notice(`${label} failed: ${msg}`);
+    }
+  }
+
+  private registerVaultWatchers(): void {
+    const configDir = this.app.vault.configDir;
+
+    const isTracked = (path: string): boolean => {
+      const norm = normalizePath(path);
+      if (this.suppressedPaths.has(norm)) {
+        return false;
+      }
+      return !shouldIgnorePath(
+        norm,
+        this.settings.ignorePatterns,
+        configDir,
+        this.settings.syncConfigFiles
+      );
+    };
+
+    const onLocalChange = () => {
+      this.updateStatusBar();
+      this.debouncedSave();
+      this.scheduleAutoPush();
+    };
+
+    this.registerEvent(
+      this.app.vault.on("create", (file) => {
+        if (!isTracked(file.path)) return;
+        recordCreate(
+          this.settings.operations,
+          file.path,
+          file instanceof TFile
+        );
+        onLocalChange();
+      })
+    );
+
+    this.registerEvent(
+      this.app.vault.on("delete", (file) => {
+        if (!isTracked(file.path)) return;
+        recordDelete(this.settings.operations, file.path);
+        onLocalChange();
+      })
+    );
+
+    this.registerEvent(
+      this.app.vault.on("modify", (file) => {
+        if (!(file instanceof TFile) || !isTracked(file.path)) return;
+        recordModify(this.settings.operations, file.path);
+        onLocalChange();
+      })
+    );
+
+    this.registerEvent(
+      this.app.vault.on("rename", (file, oldPath) => {
+        const normOld = normalizePath(oldPath);
+        const normNew = normalizePath(file.path);
+        const oldIgnored =
+          this.suppressedPaths.has(normOld) ||
+          shouldIgnorePath(
+            normOld,
+            this.settings.ignorePatterns,
+            configDir,
+            this.settings.syncConfigFiles
+          );
+        const newIgnored =
+          this.suppressedPaths.has(normNew) ||
+          shouldIgnorePath(
+            normNew,
+            this.settings.ignorePatterns,
+            configDir,
+            this.settings.syncConfigFiles
+          );
+
+        if (oldIgnored && newIgnored) return;
+
+        if (oldIgnored) {
+          recordCreate(
+            this.settings.operations,
+            normNew,
+            file instanceof TFile
+          );
+        } else if (newIgnored) {
+          recordDelete(this.settings.operations, normOld);
+        } else {
+          recordRename(
+            this.settings.operations,
+            normOld,
+            normNew,
+            file instanceof TFile
+          );
+        }
+        onLocalChange();
+      })
+    );
+  }
+
+  private async withEchoSuppression<T>(
+    path: string,
+    fn: () => Promise<T>
+  ): Promise<T> {
+    const normPath = normalizePath(path);
+    const hadPrev = Object.prototype.hasOwnProperty.call(
+      this.settings.operations,
+      normPath
+    );
+    const prevOp = this.settings.operations[normPath];
+    this.suppressedPaths.add(normPath);
+    try {
+      return await fn();
+    } finally {
+      if (hadPrev && prevOp !== undefined) {
+        this.settings.operations[normPath] = prevOp;
+      } else {
+        delete this.settings.operations[normPath];
+      }
+      this.suppressedPaths.delete(normPath);
+    }
+  }
+
+  private async ensureParentFolders(filePath: string): Promise<void> {
+    const norm = normalizePath(filePath);
+    const lastSlash = norm.lastIndexOf("/");
+    if (lastSlash <= 0) return;
+    const parentPath = norm.slice(0, lastSlash);
+    await this.createFolder(parentPath);
+  }
+
+  async createFolder(path: string): Promise<TFolder | null> {
+    const norm = normalizePath(path);
+    if (!norm) return null;
+
+    const parts = norm.split("/");
+    let current = "";
+    let lastFolder: TFolder | null = null;
+
+    for (const part of parts) {
+      current = current ? `${current}/${part}` : part;
+      const existing = this.app.vault.getAbstractFileByPath(current);
+      if (existing instanceof TFolder) {
+        lastFolder = existing;
+        continue;
+      }
+
+      if (isConfigPath(current, this.app.vault.configDir)) {
+        if (!(await this.app.vault.adapter.exists(current))) {
+          await this.withEchoSuppression(current, () =>
+            this.app.vault.adapter.mkdir(current)
+          );
+        }
+      } else if (!existing) {
+        lastFolder = await this.withEchoSuppression(current, () =>
+          this.app.vault.createFolder(current)
+        );
+      }
+    }
+
+    return lastFolder;
+  }
+
+  async createFile(
+    path: string,
+    data: ArrayBuffer | string,
+    mtime?: number
+  ): Promise<TFile | null> {
+    const norm = normalizePath(path);
+    await this.ensureParentFolders(norm);
+    const writeOpts = mtime !== undefined ? { mtime } : undefined;
+
+    if (isConfigPath(norm, this.app.vault.configDir)) {
+      await this.withEchoSuppression(norm, async () => {
+        if (typeof data === "string") {
+          await this.app.vault.adapter.write(norm, data, writeOpts);
+        } else {
+          await this.app.vault.adapter.writeBinary(
+            norm,
+            toArrayBuffer(data),
+            writeOpts
+          );
+        }
+      });
+      return null;
+    }
+
+    return await this.withEchoSuppression(norm, async () => {
+      if (typeof data === "string") {
+        return await this.app.vault.create(norm, data, writeOpts);
+      }
+      return await this.app.vault.createBinary(
+        norm,
+        toArrayBuffer(data),
+        writeOpts
+      );
+    });
+  }
+
+  async modifyFile(
+    file: TFile,
+    data: ArrayBuffer | string,
+    mtime?: number
+  ): Promise<void> {
+    const writeOpts = mtime !== undefined ? { mtime } : undefined;
+    await this.withEchoSuppression(file.path, async () => {
+      if (typeof data === "string") {
+        await this.app.vault.modify(file, data, writeOpts);
+      } else {
+        await this.app.vault.modifyBinary(
+          file,
+          toArrayBuffer(data),
+          writeOpts
+        );
+      }
+    });
+  }
+
+  async upsertFile(
+    path: string,
+    data: ArrayBuffer | string,
+    mtime?: number
+  ): Promise<TFile | null> {
+    const norm = normalizePath(path);
+    const existing = this.app.vault.getAbstractFileByPath(norm);
+    if (existing instanceof TFile) {
+      await this.modifyFile(existing, data, mtime);
+      return existing;
+    }
+    return await this.createFile(norm, data, mtime);
+  }
+
+  async deleteFile(fileOrPath: TAbstractFile | string): Promise<boolean> {
+    const normPath = normalizePath(
+      typeof fileOrPath === "string" ? fileOrPath : fileOrPath.path
+    );
+    if (!normPath) return false;
+
+    const target =
+      typeof fileOrPath === "string"
+        ? this.app.vault.getAbstractFileByPath(normPath)
+        : fileOrPath;
+
+    if (target) {
+      await this.withEchoSuppression(normPath, () =>
+        this.app.fileManager.trashFile(target)
+      );
+      return true;
+    }
+
+    if (isConfigPath(normPath, this.app.vault.configDir)) {
+      const stat = await this.app.vault.adapter.stat(normPath);
+      if (!stat) return false;
+      await this.withEchoSuppression(normPath, async () => {
+        if (stat.type === "folder") {
+          await this.app.vault.adapter.rmdir(normPath, true);
+        } else {
+          await this.app.vault.adapter.remove(normPath);
+        }
+      });
+      return true;
+    }
+
+    return false;
+  }
+
+  async deleteFilesMinimumOperations(paths: string[]): Promise<void> {
+    // Sort shallowest paths first so parent folder trash covers descendants
+    const sorted = Array.from(
+      new Set(paths.map((p) => normalizePath(p)).filter(Boolean))
+    ).sort((a, b) => {
+      const depthDiff = a.split("/").length - b.split("/").length;
+      return depthDiff !== 0 ? depthDiff : a.localeCompare(b);
+    });
+
+    const deletedRoots: string[] = [];
+    for (const p of sorted) {
+      const coveredByParent = deletedRoots.some(
+        (root) => p === root || p.startsWith(`${root}/`)
+      );
+      if (coveredByParent) {
+        continue;
+      }
+      const deleted = await this.deleteFile(p);
+      if (deleted) {
+        deletedRoots.push(p);
+      }
+    }
+  }
+}
