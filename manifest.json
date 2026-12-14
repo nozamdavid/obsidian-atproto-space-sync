@@ -1,7 +1,7 @@
 {
   "id": "atproto-space-sync",
   "name": "ATProto Sync",
-  "version": "0.1.4",
+  "version": "0.1.5",
   "minAppVersion": "1.13.0",
   "description": "Sync your vault privately to an AT Protocol Space on your PDS.",
   "author": "@noz.am",
